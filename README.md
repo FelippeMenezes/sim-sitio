@@ -83,7 +83,7 @@ Tudo nos planos grátis:
   - atalhos 1–6 e Esc;
   - respeita "reduzir movimento".
 
-**Máquinas fracas (computadores antigos de caixa de supermercado).**
+**Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
@@ -98,12 +98,4 @@ Tudo nos planos grátis:
 - No deploy, o servidor que hospedar os arquivos precisa enviar os mesmos cabeçalhos.
 - O PixiJS roda sem `eval` graças ao import de `pixi.js/unsafe-eval`, em `IsoRenderer.ts`.
 
-## Limitações conhecidas (próximos passos)
 
-- Sem login: quem souber o id de uma cidade consegue controlá-la. Entra na fase de contas.
-- Origens permitidas (`ALLOWED_ORIGINS`) e rate limit já existem, em `apps/server/src/security.ts`.
-- A simulação (`apps/server/src/game/simulation.ts`) ainda só avança o relógio.
-- Cidades carregadas nunca são descarregadas da memória.
-- Arte provisória: blocos coloridos no lugar de sprites de pixel art.
-- O mapa inteiro é desenhado sempre. Mapas maiores vão pedir *culling*.
-- O `npm audit` aponta vulnerabilidades no CLI do Prisma 7 (`effect`, `mysql2`). Afetam só a ferramenta de desenvolvimento, não o jogo. A correção é migrar para o Prisma 8.
