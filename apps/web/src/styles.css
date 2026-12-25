@@ -193,20 +193,81 @@ body,
   align-items: center;
   gap: 2px;
   margin: 0;
-  padding: 4px;
+  padding: 0 4px;
   list-style: none;
   border-radius: 999px;
   min-height: 44px;
 }
 
+/* O item é a âncora do balão (position: relative). */
 .resource {
+  position: relative;
+  display: flex;
+}
+
+/* O botão ocupa a altura toda da barra: alvo de toque de 44 px. */
+.resource-btn {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 999px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.resource-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Balão com o nome do recurso, abaixo do item, com uma setinha para cima. */
+.resource-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  animation: tip-in 0.15s ease-out;
+}
+
+.resource-tip::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-bottom-color: var(--surface-solid);
+}
+
+/* Aberto pelo toque, pelo foco do teclado ou (com mouse) ao passar por cima. */
+.resource.is-open .resource-tip,
+.resource-btn:focus-visible + .resource-tip {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .resource-btn:hover + .resource-tip {
+    display: block;
+  }
 }
 
 .resource-icon {
@@ -398,6 +459,12 @@ body,
   100% { transform: scale(1); }
 }
 
+/* Só opacidade: o transform do balão muda nas pontas da barra (celular). */
+@keyframes tip-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes blink {
   50% { opacity: 0.35; }
 }
@@ -446,14 +513,38 @@ body,
     justify-content: space-between;
   }
 
-  .resource {
-    padding: 6px 6px;
+  .resource-btn {
+    padding: 0 6px;
     gap: 4px;
     font-size: 14px;
   }
 
   .tone-muted {
     display: none; /* o tick é informação de debug: some no celular */
+  }
+
+  /* Nas pontas, o balão centralizado sairia da tela: o primeiro (Ouro) cola
+     na esquerda do item e o último visível (População) na direita. */
+  .resource:first-child .resource-tip {
+    left: 0;
+    transform: none;
+  }
+
+  .resource:first-child .resource-tip::before {
+    left: 22px;
+  }
+
+  .tone-people .resource-tip {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+
+  .tone-people .resource-tip::before {
+    left: auto;
+    right: 16px;
+    margin-left: 0;
+    margin-right: -6px;
   }
 
   /* As 6 ferramentas dividem a largura igualmente, sem rolagem escondida. */
