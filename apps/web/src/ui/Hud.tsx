@@ -1,6 +1,7 @@
-// HUD do topo: nome da cidade, estado da conexão e recursos.
+// HUD do topo: nome da cidade, estado da conexão e recursos. Tocar (ou passar
+// o mouse) num recurso mostra um balão com o nome dele.
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ConnectionStatus, HudSnapshot } from '../net/gameClient';
 import { ClockIcon, CoinIcon, LogIcon, PeopleIcon, WheatIcon } from './icons';
 
@@ -12,8 +13,40 @@ const STATUS_LABEL: Record<ConnectionStatus, string> = {
 
 const numberFormat = new Intl.NumberFormat('pt-BR');
 
+/** Quanto tempo o balão fica aberto depois de um toque. */
+const TIP_DURATION_MS = 2500;
+
 /** Barra superior: nome da cidade, conexão e recursos. */
 export function Hud({ hud }: { hud: HudSnapshot }) {
+  // Qual balão está aberto (pelo rótulo do recurso). Um de cada vez.
+  const [openTip, setOpenTip] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Com um balão aberto: fecha sozinho após alguns segundos, ao tocar fora da
+  // barra ou ao apertar Esc. Os ouvintes só existem enquanto há balão aberto,
+  // então nada fica rodando à toa (importante nas máquinas fracas).
+  useEffect(() => {
+    if (!openTip) return;
+    const timer = window.setTimeout(() => setOpenTip(null), TIP_DURATION_MS);
+    const onPointerDown = (e: PointerEvent) => {
+      if (!listRef.current?.contains(e.target as Node)) setOpenTip(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenTip(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openTip]);
+
+  /** Abre o balão do recurso tocado, ou fecha se ele já estava aberto. */
+  const toggleTip = (label: string) => setOpenTip((current) => (current === label ? null : label));
+  const tipProps = (label: string) => ({ open: openTip === label, onToggle: () => toggleTip(label) });
+
   return (
     <header className="hud">
       <div className="glass city-chip">
@@ -28,12 +61,12 @@ export function Hud({ hud }: { hud: HudSnapshot }) {
       </div>
 
       {hud.resources && (
-        <ul className="glass resources" aria-label="Recursos">
-          <Resource icon={<CoinIcon />} label="Ouro" value={hud.resources.gold} tone="gold" />
-          <Resource icon={<WheatIcon />} label="Comida" value={hud.resources.food} tone="food" />
-          <Resource icon={<LogIcon />} label="Madeira" value={hud.resources.wood} tone="wood" />
-          <Resource icon={<PeopleIcon />} label="População" value={hud.population} tone="people" />
-          <Resource icon={<ClockIcon />} label="Tick" value={hud.tick} tone="muted" />
+        <ul ref={listRef} className="glass resources" aria-label="Recursos">
+          <Resource icon={<CoinIcon />} label="Ouro" value={hud.resources.gold} tone="gold" {...tipProps('Ouro')} />
+          <Resource icon={<WheatIcon />} label="Comida" value={hud.resources.food} tone="food" {...tipProps('Comida')} />
+          <Resource icon={<LogIcon />} label="Madeira" value={hud.resources.wood} tone="wood" {...tipProps('Madeira')} />
+          <Resource icon={<PeopleIcon />} label="População" value={hud.population} tone="people" {...tipProps('População')} />
+          <Resource icon={<ClockIcon />} label="Tick" value={hud.tick} tone="muted" {...tipProps('Tick')} />
         </ul>
       )}
     </header>
@@ -45,19 +78,33 @@ interface ResourceProps {
   label: string;
   value: number;
   tone: string;
+  /** O balão com o nome está aberto? */
+  open: boolean;
+  onToggle: () => void;
 }
 
-/** Um recurso do HUD: ícone, valor formatado e rótulo para leitor de tela. */
-function Resource({ icon, label, value, tone }: ResourceProps) {
+/**
+ * Um recurso do HUD: ícone e valor. É um botão para funcionar com toque e
+ * teclado. O `aria-label` ("Comida: 100") é o que o leitor de tela lê. O balão
+ * é só visual (aria-hidden), senão o nome seria lido duas vezes.
+ */
+function Resource({ icon, label, value, tone, open, onToggle }: ResourceProps) {
+  const formatted = numberFormat.format(value);
   return (
-    <li className={`resource tone-${tone}`} title={label}>
-      <span className="resource-icon">{icon}</span>
-      {/* `key={value}` recria o elemento quando o valor muda, o que reinicia
-          a animação CSS de "pulso": um feedback visual de que algo mudou. */}
-      <span key={value} className="resource-value">
-        {numberFormat.format(value)}
+    <li className={`resource tone-${tone}${open ? ' is-open' : ''}`}>
+      <button type="button" className="resource-btn" aria-label={`${label}: ${formatted}`} onClick={onToggle}>
+        <span className="resource-icon" aria-hidden="true">
+          {icon}
+        </span>
+        {/* `key={value}` recria o elemento quando o valor muda, o que reinicia
+            a animação CSS de "pulso": um feedback visual de que algo mudou. */}
+        <span key={value} className="resource-value" aria-hidden="true">
+          {formatted}
+        </span>
+      </button>
+      <span className="resource-tip" aria-hidden="true">
+        {label}
       </span>
-      <span className="visually-hidden">{label}</span>
     </li>
   );
 }
