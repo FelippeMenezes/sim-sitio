@@ -85,6 +85,7 @@ Tudo nos planos grátis:
 
 **Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
+- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas das construções visíveis e para quando não há nenhuma na tela. Com `prefers-reduced-motion`, nada se mexe. Hoje: o trigo das fazendas balança ao vento.
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
 - Modo leve automático (2 núcleos ou ≤ 2 GB de RAM, ou sem WebGL): painéis opacos, sem desfoque nem animações, resolução 1×.
