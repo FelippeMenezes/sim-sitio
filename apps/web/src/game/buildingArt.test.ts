@@ -1,8 +1,9 @@
-// Testes da escolha de quadro das animações e do catálogo de arte.
+// Testes da escolha de quadro das animações, do catálogo de arte e da
+// variante da estrada (reta, curva, ponta ou cruzamento).
 
 import { describe, expect, it } from 'vitest';
-import { BUILDING_TYPES } from '@sim-sitio/shared';
-import { BUILDING_ART, animationFrame } from './buildingArt';
+import { BUILDING_TYPES, type Tile } from '@sim-sitio/shared';
+import { BUILDING_ART, animationFrame, roadConnections, tileVariant, variantNeighbors } from './buildingArt';
 
 describe('animationFrame', () => {
   it('construção de 1 quadro fica sempre no quadro 0', () => {
@@ -28,10 +29,69 @@ describe('animationFrame', () => {
 
 describe('BUILDING_ART', () => {
   it('toda construção do catálogo tem arte com pelo menos 1 quadro', () => {
-    for (const type of BUILDING_TYPES) expect(BUILDING_ART[type].frames).toBeGreaterThanOrEqual(1);
+    for (const type of BUILDING_TYPES) expect(BUILDING_ART[type].frames(0)).toBeGreaterThanOrEqual(1);
   });
 
   it('a fazenda é animada', () => {
-    expect(BUILDING_ART.farm.frames).toBeGreaterThan(1);
+    expect(BUILDING_ART.farm.frames(0)).toBeGreaterThan(1);
+  });
+
+  it('estrada sozinha fica parada; ligada a outra, é animada', () => {
+    expect(BUILDING_ART.road.frames(0)).toBe(1);
+    expect(BUILDING_ART.road.frames(1)).toBeGreaterThan(1);
+    expect(BUILDING_ART.road.frames(15)).toBeGreaterThan(1);
+  });
+});
+
+/** Monta um mapa 3×3 a partir de um desenho em texto: "r" é estrada. */
+function map3(rows: string[]): Tile[] {
+  return rows.join('').split('').map((c) => (c === 'r' ? 'road' : c === 'h' ? 'house' : null));
+}
+
+describe('tileVariant (estrada)', () => {
+  // Lembrete dos bits: 1 = y-1, 2 = x+1, 4 = y+1, 8 = x-1.
+
+  it('estrada sozinha é a variante 0', () => {
+    expect(tileVariant(map3(['...', '.r.', '...']), 3, 1, 1)).toBe(0);
+  });
+
+  it('reta no sentido x liga os lados 2 e 8', () => {
+    expect(tileVariant(map3(['...', 'rrr', '...']), 3, 1, 1)).toBe(2 | 8);
+  });
+
+  it('reta no sentido y liga os lados 1 e 4', () => {
+    expect(tileVariant(map3(['.r.', '.r.', '.r.']), 3, 1, 1)).toBe(1 | 4);
+  });
+
+  it('curva liga dois lados vizinhos', () => {
+    expect(tileVariant(map3(['.r.', '.rr', '...']), 3, 1, 1)).toBe(1 | 2);
+  });
+
+  it('cruzamento em T tem 3 ligações e cruzamento completo tem 4', () => {
+    expect(roadConnections(tileVariant(map3(['...', 'rrr', '.r.']), 3, 1, 1))).toBe(3);
+    expect(tileVariant(map3(['.r.', 'rrr', '.r.']), 3, 1, 1)).toBe(15);
+  });
+
+  it('diagonal não conta como vizinho, e casa ao lado não liga a estrada', () => {
+    expect(tileVariant(map3(['r.r', 'hrh', 'r.r']), 3, 1, 1)).toBe(0);
+  });
+
+  it('na borda do mapa, o lado de fora não liga a nada', () => {
+    expect(tileVariant(map3(['rr.', 'r..', '...']), 3, 0, 0)).toBe(2 | 4);
+  });
+
+  it('construção que não é estrada é sempre a variante 0', () => {
+    expect(tileVariant(map3(['.r.', 'rhr', '.r.']), 3, 1, 1)).toBe(0);
+  });
+});
+
+describe('variantNeighbors', () => {
+  it('lista os 4 vizinhos de lado, sem diagonais', () => {
+    expect(variantNeighbors(5, 5)).toEqual([
+      { x: 5, y: 4 },
+      { x: 6, y: 5 },
+      { x: 5, y: 6 },
+      { x: 4, y: 5 },
+    ]);
   });
 });

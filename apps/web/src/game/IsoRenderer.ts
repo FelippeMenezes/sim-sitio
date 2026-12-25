@@ -6,8 +6,8 @@
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
-import { tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
-import { ART_FRAME, BUILDING_ART, animationFrame } from './buildingArt';
+import { isInsideMap, tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
+import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
@@ -79,8 +79,14 @@ export class IsoRenderer {
   private buildings = new Container({ sortableChildren: true });
   private cursor = new Graphics();
   private sprites = new Map<number, Sprite>();
-  /** Texturas prontas de cada tipo de construção, criadas na 1ª vez que aparece. */
-  private textures = new Map<BuildingType, Texture[]>();
+  /** Cópia do mapa, para saber os vizinhos (a estrada muda de formato com eles). */
+  private tiles: Tile[] = [];
+  /**
+   * Texturas prontas de cada tipo + variante ("road:5", "farm:0"), criadas na
+   * 1ª vez que aparecem. A estrada tem até 16 variantes, mas só as usadas são
+   * geradas.
+   */
+  private textures = new Map<string, Texture[]>();
   /** Só as construções com mais de 1 quadro: o relógio percorre só estas. */
   private animated = new Map<number, AnimatedTile>();
   private animationFps = 0;
@@ -170,8 +176,11 @@ export class IsoRenderer {
     this.buildings.removeChildren().forEach((child) => child.destroy());
     this.sprites.clear();
     this.animated.clear();
-    state.tiles.forEach((tile, index) => {
-      if (tile) this.setTile(index % state.size, Math.floor(index / state.size), tile);
+    // O mapa inteiro primeiro: assim cada tile já enxerga todos os vizinhos
+    // e não precisa redesenhar ninguém ao redor.
+    this.tiles = [...state.tiles];
+    this.tiles.forEach((tile, index) => {
+      if (tile) this.placeSprite(index % state.size, Math.floor(index / state.size));
     });
 
     if (!this.centered) {
@@ -181,15 +190,31 @@ export class IsoRenderer {
     this.requestRender();
   }
 
-  /** Redesenha um tile só: o caminho rápido, usado quando algo é construído. */
+  /**
+   * Muda um tile só: o caminho rápido, usado quando algo é construído ou
+   * demolido. As estradas vizinhas são redesenhadas também, porque uma reta
+   * pode ter virado cruzamento (ou o contrário).
+   */
   setTile(x: number, y: number, tile: Tile): void {
+    this.tiles[tileIndex(this.size, x, y)] = tile;
+    this.placeSprite(x, y);
+    for (const n of variantNeighbors(x, y)) {
+      if (isInsideMap(this.size, n.x, n.y) && this.tiles[tileIndex(this.size, n.x, n.y)] === 'road') {
+        this.placeSprite(n.x, n.y);
+      }
+    }
+  }
+
+  /** (Re)cria o sprite do tile (x, y) a partir do mapa guardado em `tiles`. */
+  private placeSprite(x: number, y: number): void {
     const index = tileIndex(this.size, x, y);
+    const tile = this.tiles[index];
     this.sprites.get(index)?.destroy();
     this.sprites.delete(index);
     this.animated.delete(index);
 
     if (tile) {
-      const frames = this.texturesFor(tile);
+      const frames = this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y));
       const sprite = new Sprite(frames[animationFrame(this.animationTick, x, y, frames.length)]);
       const top = tileToScreen(x, y);
       sprite.position.set(top.x + ART_FRAME.x, top.y + TILE_H / 2 + ART_FRAME.y);
@@ -203,19 +228,20 @@ export class IsoRenderer {
   }
 
   /**
-   * Os quadros de um tipo de construção, desenhados uma vez e guardados.
+   * Os quadros de um tipo + variante, desenhados uma vez e guardados.
    * Desenhar formas (Graphics) custa caro; copiar uma textura pronta é barato,
    * e sprites com a mesma textura são desenhados juntos pelo WebGL.
    */
-  private texturesFor(type: BuildingType): Texture[] {
-    const cached = this.textures.get(type);
+  private texturesFor(type: BuildingType, variant: number): Texture[] {
+    const key = `${type}:${variant}`;
+    const cached = this.textures.get(key);
     if (cached) return cached;
     const art = BUILDING_ART[type];
     const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
     const frames: Texture[] = [];
-    for (let i = 0; i < art.frames; i++) {
+    for (let i = 0; i < art.frames(variant); i++) {
       const g = new Graphics();
-      art.draw(g, i);
+      art.draw(g, i, variant);
       frames.push(
         this.app.renderer.generateTexture({
           target: g,
@@ -228,7 +254,7 @@ export class IsoRenderer {
       );
       g.destroy();
     }
-    this.textures.set(type, frames);
+    this.textures.set(key, frames);
     return frames;
   }
 
