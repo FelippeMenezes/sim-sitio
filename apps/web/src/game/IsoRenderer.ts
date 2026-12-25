@@ -5,11 +5,12 @@
 // de shader gerado em tempo de execução por versões pré-escritas. Assim a CSP
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
-import { Application, Container, Culler, Graphics, Ticker } from 'pixi.js';
-import { BUILDINGS, tileIndex, type CityState, type Tile } from '@sim-sitio/shared';
+import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
+import { tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
+import { ART_FRAME, BUILDING_ART, animationFrame } from './buildingArt';
 import { CameraController } from './CameraController';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
-import { rendererPreference } from './performance';
+import { mapAnimationFps, rendererPreference } from './performance';
 
 // Paleta do chão, inspirada nos city builders isométricos dos anos 90.
 const GRASS = [0x4f9a3f, 0x4a923b];
@@ -20,6 +21,14 @@ const MAP_DEPTH = 18; // espessura do "bloco de terra" sob o mapa
 const OUTLINE = { width: 1, color: 0x1a1a1a, alpha: 0.6 };
 /** O chão é dividido em blocos de N×N tiles para pular o que está fora da tela. */
 const CHUNK = 8;
+
+/** Uma construção animada no mapa: o sprite, seus quadros e onde ela está. */
+interface AnimatedTile {
+  sprite: Sprite;
+  frames: Texture[];
+  x: number;
+  y: number;
+}
 
 /** Chamado quando o jogador toca ou clica num tile. */
 export type TileTapHandler = (x: number, y: number) => void;
@@ -50,10 +59,17 @@ interface RendererOptions {
  *    por software (o caso "failIfMajorPerformanceCaveat"), o PixiJS desenha
  *    com Canvas 2D, que nesse caso é mais rápido.
  *
+ * 4. Animação barata. Cada construção é um Sprite com texturas geradas UMA
+ *    vez por tipo (veja buildingArt.ts). Um relógio único (8 quadros/s, 4 em
+ *    máquina fraca) troca a textura só das construções visíveis e pede um
+ *    desenho. Sem construção animada na tela, o relógio não é reagendado e
+ *    o jogo volta a ficar parado. Com a aba escondida, o navegador não roda
+ *    o requestAnimationFrame e a corrente também para.
+ *
  * Camadas, de baixo para cima:
  *   world
  *   ├── ground     (blocos de chão, cada um um Graphics)
- *   ├── buildings  (um Graphics por construção, ordenados pela profundidade)
+ *   ├── buildings  (um Sprite por construção, ordenados pela profundidade)
  *   └── cursor     (o losango amarelo de seleção)
  */
 export class IsoRenderer {
@@ -62,7 +78,14 @@ export class IsoRenderer {
   private ground = new Container();
   private buildings = new Container({ sortableChildren: true });
   private cursor = new Graphics();
-  private sprites = new Map<number, Graphics>();
+  private sprites = new Map<number, Sprite>();
+  /** Texturas prontas de cada tipo de construção, criadas na 1ª vez que aparece. */
+  private textures = new Map<BuildingType, Texture[]>();
+  /** Só as construções com mais de 1 quadro: o relógio percorre só estas. */
+  private animated = new Map<number, AnimatedTile>();
+  private animationFps = 0;
+  private animationTick = 0;
+  private animationTimer: number | null = null;
   private camera: CameraController | null = null;
   private size = 0;
   private centered = false;
@@ -105,6 +128,7 @@ export class IsoRenderer {
     Ticker.system.autoStart = false; // não religar ao receber novo listener
     Ticker.system.stop();
     host.appendChild(this.app.canvas);
+    this.animationFps = mapAnimationFps(this.options.lowEnd || this.app.renderer.name === 'canvas');
 
     this.world.addChild(this.ground, this.buildings, this.cursor);
     this.app.stage.addChild(this.world);
@@ -129,8 +153,13 @@ export class IsoRenderer {
   /** Libera o canvas, a câmera e a memória de vídeo. */
   destroy(): void {
     this.destroyed = true;
+    if (this.animationTimer !== null) window.clearTimeout(this.animationTimer);
     this.camera?.destroy();
     this.app.destroy({ removeView: true }, { children: true });
+    // As texturas são compartilhadas entre sprites, então não saem junto com
+    // eles: liberamos a memória de vídeo aqui.
+    this.textures.forEach((frames) => frames.forEach((texture) => texture.destroy(true)));
+    this.textures.clear();
   }
 
   /** Redesenha a cidade inteira: na entrada e a cada reconexão. */
@@ -140,6 +169,7 @@ export class IsoRenderer {
 
     this.buildings.removeChildren().forEach((child) => child.destroy());
     this.sprites.clear();
+    this.animated.clear();
     state.tiles.forEach((tile, index) => {
       if (tile) this.setTile(index % state.size, Math.floor(index / state.size), tile);
     });
@@ -156,15 +186,78 @@ export class IsoRenderer {
     const index = tileIndex(this.size, x, y);
     this.sprites.get(index)?.destroy();
     this.sprites.delete(index);
+    this.animated.delete(index);
 
     if (tile) {
-      const g = drawBuilding(x, y, tile);
-      g.zIndex = x + y; // quem está mais "para baixo" na tela fica por cima
-      g.cullable = true;
-      this.buildings.addChild(g);
-      this.sprites.set(index, g);
+      const frames = this.texturesFor(tile);
+      const sprite = new Sprite(frames[animationFrame(this.animationTick, x, y, frames.length)]);
+      const top = tileToScreen(x, y);
+      sprite.position.set(top.x + ART_FRAME.x, top.y + TILE_H / 2 + ART_FRAME.y);
+      sprite.zIndex = x + y; // quem está mais "para baixo" na tela fica por cima
+      sprite.cullable = true;
+      this.buildings.addChild(sprite);
+      this.sprites.set(index, sprite);
+      if (frames.length > 1) this.animated.set(index, { sprite, frames, x, y });
     }
     this.requestRender();
+  }
+
+  /**
+   * Os quadros de um tipo de construção, desenhados uma vez e guardados.
+   * Desenhar formas (Graphics) custa caro; copiar uma textura pronta é barato,
+   * e sprites com a mesma textura são desenhados juntos pelo WebGL.
+   */
+  private texturesFor(type: BuildingType): Texture[] {
+    const cached = this.textures.get(type);
+    if (cached) return cached;
+    const art = BUILDING_ART[type];
+    const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
+    const frames: Texture[] = [];
+    for (let i = 0; i < art.frames; i++) {
+      const g = new Graphics();
+      art.draw(g, i);
+      frames.push(
+        this.app.renderer.generateTexture({
+          target: g,
+          frame,
+          resolution: this.app.renderer.resolution,
+          antialias: false,
+          // Ao dar zoom, os pixels ficam "quadrados" (pixel art), sem borrar.
+          textureSourceOptions: { scaleMode: 'nearest' },
+        }),
+      );
+      g.destroy();
+    }
+    this.textures.set(type, frames);
+    return frames;
+  }
+
+  /**
+   * Agenda o próximo quadro de animação, se ainda não houver um agendado.
+   * É um setTimeout de uma vez só, não um setInterval: quem decide se a
+   * corrente continua é o próximo desenho (veja requestRender).
+   */
+  private scheduleAnimation(): void {
+    if (this.animationTimer !== null || this.animationFps === 0 || this.destroyed) return;
+    this.animationTimer = window.setTimeout(this.advanceAnimation, 1000 / this.animationFps);
+  }
+
+  /** Um passo do relógio: troca a textura das construções visíveis e pede desenho. */
+  private advanceAnimation = (): void => {
+    this.animationTimer = null;
+    this.animationTick++;
+    for (const tile of this.animated.values()) {
+      if (tile.sprite.culled) continue; // fora da tela: nem troca
+      const texture = tile.frames[animationFrame(this.animationTick, tile.x, tile.y, tile.frames.length)];
+      if (texture) tile.sprite.texture = texture;
+    }
+    this.requestRender();
+  };
+
+  /** Há alguma construção animada dentro da tela (depois do último culling)? */
+  private hasVisibleAnimation(): boolean {
+    for (const tile of this.animated.values()) if (!tile.sprite.culled) return true;
+    return false;
   }
 
   /**
@@ -183,6 +276,9 @@ export class IsoRenderer {
       Culler.shared.cull(this.app.stage, this.app.renderer.screen, false);
       this.app.render();
       this.renderCount++;
+      // A corrente da animação: desenho → agenda próximo quadro → desenho...
+      // Sem construção animada visível, ela para aqui sozinha.
+      if (this.hasVisibleAnimation()) this.scheduleAnimation();
     });
   };
 
@@ -254,30 +350,4 @@ export class IsoRenderer {
       }
     }
   }
-}
-
-/**
- * Um bloco isométrico: topo (losango) + face esquerda + face direita.
- * É um placeholder até termos sprites de pixel art de verdade.
- */
-function drawBuilding(x: number, y: number, type: NonNullable<Tile>): Graphics {
-  const def = BUILDINGS[type];
-  const { top: cTop, left: cLeft, right: cRight } = def.colors;
-  const h = def.height;
-  const top = tileToScreen(x, y);
-  const cx = top.x;
-  const cy = top.y + TILE_H / 2;
-  const scale = h === 0 ? 1 : 0.8; // construções altas ficam num "lote" menor
-
-  const g = new Graphics();
-  const [tx, ty, rx, ry, bx, by, lx, ly] = diamond(cx, cy, scale) as [
-    number, number, number, number, number, number, number, number,
-  ];
-
-  if (h > 0) {
-    g.poly([lx, ly - h, bx, by - h, bx, by, lx, ly]).fill(cLeft).stroke(OUTLINE);
-    g.poly([bx, by - h, rx, ry - h, rx, ry, bx, by]).fill(cRight).stroke(OUTLINE);
-  }
-  g.poly([tx, ty - h, rx, ry - h, bx, by - h, lx, ly - h]).fill(cTop).stroke(OUTLINE);
-  return g;
 }

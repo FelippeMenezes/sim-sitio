@@ -38,3 +38,14 @@ export function isLowEndDevice(): boolean {
 export function enableLowFx(): void {
   document.documentElement.classList.add('low-fx');
 }
+
+/**
+ * Quantos quadros por segundo as animações do mapa usam. 8 é o ritmo
+ * "picotado" do pixel art retrô e custa pouco. Máquina fraca ou Canvas 2D:
+ * metade. Quem pediu menos movimento no sistema (prefers-reduced-motion): 0,
+ * e cada construção fica parada no primeiro quadro.
+ */
+export function mapAnimationFps(slowRenderer: boolean): number {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
+  return slowRenderer ? 4 : 8;
+}
