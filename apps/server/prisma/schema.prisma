@@ -1,0 +1,24 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// A cidade é salva como um "snapshot": o mapa e os recursos vão em colunas JSONB.
+// Por quê: o servidor carrega a cidade inteira para a memória e simula lá.
+// O banco não precisa consultar tile por tile, só guardar e devolver o todo.
+model City {
+  id         String   @id @default(uuid())
+  name       String
+  era        String   @default("medieval")
+  tick       Int      @default(0)
+  mapSize    Int
+  tiles      Json
+  resources  Json
+  population Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}

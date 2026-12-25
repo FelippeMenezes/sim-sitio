@@ -1,0 +1,18 @@
+# Dependências e builds
+node_modules/
+dist/
+apps/server/src/generated/
+
+# Segredos e configurações locais: NUNCA vão para o Git.
+# Só os modelos .env.example entram no repositório.
+.env
+.env.*
+!.env.example
+
+# Instruções particulares para o Claude Code: nunca vão para o Git.
+CLAUDE.md
+.claude/
+
+# Logs e lixo de sistema
+*.log
+.DS_Store

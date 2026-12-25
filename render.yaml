@@ -1,0 +1,24 @@
+# "Blueprint" do Render: descreve o servidor do jogo como código.
+# O Render lê este arquivo ao criar o serviço (New > Blueprint).
+# Os valores com `sync: false` são secretos: você digita no painel do Render.
+services:
+  - type: web
+    name: sim-sitio-server
+    runtime: node
+    plan: free
+    # Virgínia (EUA): a região do Render mais perto do Brasil. Crie o banco
+    # do Neon na mesma região (AWS us-east-1) para a conversa ser rápida.
+    region: virginia
+    # --include=dev: com NODE_ENV=production o npm pularia as ferramentas de
+    # build (Prisma CLI), e as migrations não rodariam.
+    buildCommand: npm ci --include=dev && npm run db:deploy -w @sim-sitio/server
+    startCommand: npm run start -w @sim-sitio/server
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

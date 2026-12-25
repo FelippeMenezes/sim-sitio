@@ -1,0 +1,109 @@
+# Sim Sítio
+
+City builder isométrico para navegador (desktop e celular). A cidade evolui da Idade da Pedra ao futuro distópico, e jogadores podem atacar ou cooperar com outras cidades em tempo real.
+
+**Estado atual:** MVP single-player, só a era medieval.
+
+## Stack
+
+- **packages/shared:** tipos, catálogo de construções e o protocolo de rede (com validação via zod). Usado pelos dois lados.
+- **apps/server:** Node + Fastify + Socket.IO + Prisma 7 + PostgreSQL. Roda a simulação.
+- **apps/web:** React + Vite (interface) + PixiJS (mapa isométrico em WebGL).
+
+## Como rodar
+
+Pré-requisitos: Node 22+ e Docker.
+
+```sh
+npm install
+cp apps/server/.env.example apps/server/.env   # se ainda não existir
+npm run db:up        # Postgres no Docker, porta 5433
+npm run db:migrate   # cria as tabelas
+
+# em dois terminais:
+npm run dev:server   # http://localhost:3000
+npm run dev:web      # http://localhost:5173
+```
+
+**Testar no celular:** com o celular na mesma rede Wi-Fi, abra `http://<IP-do-computador>:5173`. O Vite mostra o IP ao iniciar.
+
+Outros comandos:
+
+```sh
+npm run build -w @sim-sitio/web && npm run preview -w @sim-sitio/web
+                     # build de produção em http://localhost:4173, com CSP ativa
+npm test             # testes (vitest)
+npm run typecheck    # confere os tipos dos 3 pacotes
+npm run db:down      # para o Postgres
+```
+
+## Publicar
+
+Tudo nos planos grátis:
+- **Visual (`apps/web`):** arquivos estáticos em qualquer hospedagem que aceite `.htaccess` (hoje, um subdomínio na Hostinger). O build gera o `.htaccess` com os cabeçalhos de segurança.
+- **Servidor (`apps/server`):** Render, plano Free, configurado pelo `render.yaml`.
+- **Banco:** Postgres no Neon, plano Free.
+- **Variáveis:**
+  - servidor: `DATABASE_URL`, `ALLOWED_ORIGINS` (obrigatória em produção), `NODE_ENV=production`;
+  - front, no build: `VITE_SERVER_URL`.
+
+  Veja os arquivos `.env.example`.
+
+## Arquitetura
+
+**Servidor autoritativo.** O navegador só envia intenções (`city:build`, `city:demolish`) e desenha o que recebe. Todas as regras e validações rodam no servidor, então o jogador não consegue trapacear pelo DevTools.
+
+**Cidades em memória, banco como "lugar de dormir".**
+- O `CityManager` mantém as cidades ativas na memória e roda um tick a cada 2s.
+- Salva no Postgres a cada 15 ticks e ao desligar (SIGINT/SIGTERM).
+- Se o processo cair de repente, perde-se até 30s de jogo.
+
+**Lógica de jogo em funções puras.**
+- `commands.ts` e `simulation.ts` recebem estado e devolvem estado novo, sem banco nem rede.
+- Isso facilita testar e permite salvar de forma assíncrona sem copiar nada.
+
+**Rede econômica.**
+- Estado completo só ao entrar ou reconectar.
+- Depois disso, apenas `city:tick` (recursos) e `city:tile` (um tile que mudou).
+
+**Mobile.**
+- Pointer Events: arrastar, pinça e toque.
+- `100dvh` e safe-area para o iPhone.
+- Manifest de PWA ("Adicionar à tela inicial").
+- Reconexão automática, inclusive quando o servidor reinicia.
+
+**Interface.**
+- O mapa mantém o visual retrô (pixel art isométrico).
+- Os painéis HTML (HUD, dock de ferramentas, avisos) usam visual moderno: painéis escuros translúcidos, ícones SVG próprios e fonte do sistema.
+- Acessibilidade:
+  - contraste de texto ≥ 4.5:1;
+  - alvos de toque ≥ 64px;
+  - `aria-pressed` e `aria-live` para leitores de tela;
+  - foco visível no teclado;
+  - atalhos 1–6 e Esc;
+  - respeita "reduzir movimento".
+
+**Máquinas fracas (computadores antigos de caixa de supermercado).**
+- Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
+- O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
+- WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
+- Modo leve automático (2 núcleos ou ≤ 2 GB de RAM, ou sem WebGL): painéis opacos, sem desfoque nem animações, resolução 1×.
+- O zod não vai para o navegador: os schemas ficam em `@sim-sitio/shared/schemas`, só no servidor.
+- Build mira em navegadores de 2020 (Chrome 87, Firefox 78, Safari 14).
+- Parâmetros de URL para testar e dar suporte: `?render=canvas`, `?render=webgl`, `?leve`.
+- Em dev, `__simSitio.renderCount` no console mostra quantos quadros foram desenhados.
+
+**Segurança no navegador.**
+- O build de produção é servido com CSP restritiva (`script-src 'self'`, sem `unsafe-eval`, sem terceiros), `nosniff`, `no-referrer` e bloqueio de iframe. Veja `apps/web/vite.config.ts`.
+- No deploy, o servidor que hospedar os arquivos precisa enviar os mesmos cabeçalhos.
+- O PixiJS roda sem `eval` graças ao import de `pixi.js/unsafe-eval`, em `IsoRenderer.ts`.
+
+## Limitações conhecidas (próximos passos)
+
+- Sem login: quem souber o id de uma cidade consegue controlá-la. Entra na fase de contas.
+- Origens permitidas (`ALLOWED_ORIGINS`) e rate limit já existem, em `apps/server/src/security.ts`.
+- A simulação (`apps/server/src/game/simulation.ts`) ainda só avança o relógio.
+- Cidades carregadas nunca são descarregadas da memória.
+- Arte provisória: blocos coloridos no lugar de sprites de pixel art.
+- O mapa inteiro é desenhado sempre. Mapas maiores vão pedir *culling*.
+- O `npm audit` aponta vulnerabilidades no CLI do Prisma 7 (`effect`, `mysql2`). Afetam só a ferramenta de desenvolvimento, não o jogo. A correção é migrar para o Prisma 8.

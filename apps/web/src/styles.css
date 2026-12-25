@@ -1,0 +1,501 @@
+/* Interface moderna por cima de um mapa retrô.
+   O mapa (PixiJS) mantém o pixel art; tudo que é HTML segue este visual.
+
+   Princípios:
+   - Painéis escuros translúcidos: destacam-se sobre a grama sem esconder o mapa.
+   - Contraste de texto ≥ 4.5:1 (texto principal quase branco sobre fundo escuro).
+   - Alvos de toque grandes, com espaço entre eles.
+   - Fonte do sistema: carrega na hora e não chama servidor de terceiros
+     (privacidade e CSP mais restritiva).
+   - Mobile first: telas largas ajustam no fim do arquivo. */
+
+:root {
+  --bg: #12141c;
+  --surface: rgba(18, 21, 31, 0.78);
+  --surface-solid: #181b26;
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #f3f4f7;
+  --text-muted: #a9aec0;
+  --accent: #f6b73c;
+  --accent-soft: rgba(246, 183, 60, 0.16);
+  --danger: #ff6b5e;
+  --danger-soft: rgba(255, 107, 94, 0.16);
+  --ok: #4ade80;
+  --warn: #facc15;
+
+  --tone-gold: #f6c453;
+  --tone-food: #a3e070;
+  --tone-wood: #d9a066;
+  --tone-people: #7cc4ff;
+
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --gap: 8px;
+  --edge-top: max(10px, env(safe-area-inset-top));
+  --edge-bottom: max(10px, env(safe-area-inset-bottom));
+  --edge-left: max(10px, env(safe-area-inset-left));
+  --edge-right: max(10px, env(safe-area-inset-right));
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--text);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  position: relative;
+  /* dvh = altura REAL visível. 100vh "pula" quando a barra do Safari aparece.
+     A linha com vh vem antes: navegador antigo que não entende dvh ignora a
+     segunda e fica com a primeira. */
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+}
+
+/* --- Mapa: continua retrô --- */
+
+.game-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.game-canvas canvas {
+  display: block;
+  touch-action: none;
+  image-rendering: pixelated;
+}
+
+/* --- Camada de interface ---
+   Ela mesma não recebe toque (pointer-events: none). Só os painéis recebem.
+   Assim o espaço vazio entre eles continua arrastando o mapa. */
+
+.ui-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+  pointer-events: none;
+}
+
+.ui-layer > * > * {
+  pointer-events: auto;
+}
+
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Sem blur (navegadores antigos ou modo de economia), fundo mais opaco
+   para manter o contraste. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--surface-solid);
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- HUD --- */
+
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.city-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 12px;
+  border-radius: 999px;
+  min-height: 44px;
+}
+
+.city-chip-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.city-name {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.city-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.status-online {
+  background: var(--ok);
+  box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.18);
+}
+.status-connecting {
+  background: var(--warn);
+  animation: blink 1s ease-in-out infinite;
+}
+.status-offline {
+  background: var(--danger);
+  box-shadow: 0 0 0 4px rgba(255, 107, 94, 0.2);
+}
+
+.resources {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 999px;
+  min-height: 44px;
+}
+
+.resource {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.resource-icon {
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+}
+
+.tone-gold .resource-icon { color: var(--tone-gold); }
+.tone-food .resource-icon { color: var(--tone-food); }
+.tone-wood .resource-icon { color: var(--tone-wood); }
+.tone-people .resource-icon { color: var(--tone-people); }
+.tone-muted { color: var(--text-muted); font-weight: 500; }
+
+.resource-value {
+  display: inline-block;
+  animation: pulse 0.45s ease-out;
+}
+
+/* --- Dock de ferramentas --- */
+
+.dock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.dock-hint {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--text);
+  background: rgba(10, 12, 18, 0.7);
+  border-radius: 999px;
+  pointer-events: none !important; /* é só informação */
+  text-align: center;
+}
+
+.dock {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.dock::-webkit-scrollbar {
+  display: none;
+}
+
+.tool {
+  position: relative;
+  flex: 0 0 auto;
+  scroll-snap-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 68px;
+  min-height: 64px; /* bem acima do mínimo de toque */
+  padding: 8px 8px 6px;
+  font: inherit;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.tool:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.tool:active {
+  transform: scale(0.96);
+}
+
+/* Foco visível só para teclado (não aparece ao tocar). */
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: rgba(246, 183, 60, 0.55);
+}
+
+.tool.is-active .tool-icon {
+  color: var(--accent);
+}
+
+.tool.is-danger.is-active {
+  background: var(--danger-soft);
+  border-color: rgba(255, 107, 94, 0.55);
+}
+.tool.is-danger.is-active .tool-icon {
+  color: var(--danger);
+}
+
+.tool-icon {
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+}
+
+.tool-label {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tool-cost {
+  display: flex;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.tool-cost.is-short {
+  color: var(--danger);
+}
+
+.cost-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* O atalho de teclado só faz sentido com teclado: aparece em telas com mouse. */
+.tool-key {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+/* --- Toast de erro --- */
+
+.toast-region {
+  position: absolute;
+  top: calc(var(--edge-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid rgba(255, 107, 94, 0.45);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  animation: toast-in 0.25s ease-out;
+}
+
+.toast-icon {
+  flex: none;
+  font-size: 18px;
+  color: var(--danger);
+}
+
+/* --- Animações --- */
+
+@keyframes pulse {
+  0% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes blink {
+  50% { opacity: 0.35; }
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- Modo leve (máquinas fracas) ---
+   O desfoque (backdrop-filter) é o efeito mais caro da interface: a cada
+   quadro, o navegador borra o pedaço do mapa atrás de cada painel. Em vídeo
+   integrado antigo isso pesa, então no modo leve os painéis ficam opacos e
+   as animações somem. */
+
+.low-fx .glass {
+  background: var(--surface-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.low-fx *,
+.low-fx *::before,
+.low-fx *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Quem pede "reduzir movimento" no sistema não vê animação. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* --- Celular estreito: recursos numa linha própria e compactos --- */
+
+@media (max-width: 560px) {
+  .resources {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .resource {
+    padding: 6px 6px;
+    gap: 4px;
+    font-size: 14px;
+  }
+
+  .tone-muted {
+    display: none; /* o tick é informação de debug: some no celular */
+  }
+
+  /* As 6 ferramentas dividem a largura igualmente, sem rolagem escondida. */
+  .dock-wrap,
+  .dock {
+    width: 100%;
+  }
+
+  .dock {
+    gap: 2px;
+  }
+
+  .tool {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 2px 6px;
+  }
+
+  .tool-cost {
+    gap: 3px;
+    font-size: 10px;
+  }
+
+  .dock-hint {
+    font-size: 12px;
+  }
+
+  .toast-region {
+    top: calc(var(--edge-top) + 112px);
+  }
+}
+
+/* --- Dispositivos com mouse: mostra os atalhos --- */
+
+@media (hover: hover) and (pointer: fine) {
+  .tool-key {
+    display: block;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 561px) {
+  .tool {
+    min-width: 76px;
+  }
+}
