@@ -2,20 +2,21 @@
 // comandos dos jogadores e avisa as salas do Socket.IO sobre cada mudança.
 
 import type { Server } from 'socket.io';
-import type {
-  BuildPayload,
-  CityState,
-  ClientToServerEvents,
-  CommandResult,
-  DemolishPayload,
-  ServerToClientEvents,
+import {
+  TICK_MS,
+  tileIndex,
+  type AssignJobPayload,
+  type BuildPayload,
+  type CityState,
+  type ClientToServerEvents,
+  type CommandResult,
+  type DemolishPayload,
+  type ServerToClientEvents,
 } from '@sim-sitio/shared';
-import { applyBuild, applyDemolish, type CommandOutcome } from './commands';
+import { applyAssignJob, applyBuild, applyDemolish, type CommandOutcome } from './commands';
 import { createCity, findCity, saveCity } from './cityRepository';
 import { simulateTick } from './simulation';
 
-/** Intervalo entre dois ticks de simulação, em milissegundos. */
-export const TICK_MS = 2000;
 /** Salva no banco a cada N ticks (15 × 2s = 30s), não a cada tick. */
 const SAVE_EVERY_TICKS = 15;
 
@@ -82,22 +83,28 @@ export class CityManager {
 
   /** Aplica um pedido de construção na cidade. */
   build(cityId: string, cmd: BuildPayload): CommandResult {
-    return this.runCommand(cityId, applyBuild, cmd);
+    return this.runCommand(cityId, applyBuild, cmd, cmd);
   }
 
   /** Aplica um pedido de demolição na cidade. */
   demolish(cityId: string, cmd: DemolishPayload): CommandResult {
-    return this.runCommand(cityId, applyDemolish, cmd);
+    return this.runCommand(cityId, applyDemolish, cmd, cmd);
+  }
+
+  /** Aplica a escolha de função de um morador. */
+  assignJob(cityId: string, cmd: AssignJobPayload): CommandResult {
+    return this.runCommand(cityId, applyAssignJob, cmd);
   }
 
   /**
    * Roda um comando puro na cidade. Se der certo, troca o estado e avisa a
-   * sala só do que mudou (o tile e os recursos).
+   * sala só do que mudou. `tile` é o tile em que o comando mexe, se houver.
    */
-  private runCommand<C extends { x: number; y: number }>(
+  private runCommand<C>(
     cityId: string,
     apply: (state: CityState, cmd: C) => CommandOutcome,
     cmd: C,
+    tile?: { x: number; y: number },
   ): CommandResult {
     const state = this.cities.get(cityId);
     if (!state) return { ok: false, error: 'Cidade não carregada.' };
@@ -107,14 +114,19 @@ export class CityManager {
 
     this.cities.set(cityId, outcome.state);
     const room = this.io.to(roomOf(cityId));
-    const building = outcome.state.tiles[cmd.y * outcome.state.size + cmd.x] ?? null;
-    room.emit('city:tile', { x: cmd.x, y: cmd.y, building });
-    room.emit('city:tick', {
-      tick: outcome.state.tick,
-      resources: outcome.state.resources,
-      population: outcome.state.population,
-    });
+    if (tile) {
+      const building = outcome.state.tiles[tileIndex(outcome.state.size, tile.x, tile.y)] ?? null;
+      room.emit('city:tile', { x: tile.x, y: tile.y, building });
+      room.emit('city:tick', { tick: outcome.state.tick, resources: outcome.state.resources });
+    }
+    this.announceResidents(state, outcome.state);
     return { ok: true };
+  }
+
+  /** Manda a lista de moradores à sala só se ela mudou. Comparar a referência basta: o estado é imutável. */
+  private announceResidents(before: CityState, after: CityState): void {
+    if (before.residents === after.residents) return;
+    this.io.to(roomOf(after.id)).emit('city:residents', after.residents);
   }
 
   /** Avança um tick em todas as cidades carregadas e salva de tempos em tempos. */
@@ -133,8 +145,8 @@ export class CityManager {
       this.io.to(roomOf(id)).emit('city:tick', {
         tick: next.tick,
         resources: next.resources,
-        population: next.population,
       });
+      this.announceResidents(state, next);
 
       if (next.tick % SAVE_EVERY_TICKS === 0) {
         // Sem `await`: o loop não espera o banco. É seguro porque o estado é

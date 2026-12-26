@@ -2,23 +2,9 @@
 // basta montar um estado, aplicar o comando e conferir o resultado.
 
 import { describe, expect, it } from 'vitest';
-import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type CityState, type Terrain } from '@sim-sitio/shared';
-import { applyBuild, applyDemolish } from './commands';
-
-/** Monta uma cidade vazia para teste, com campos opcionais sobrescritos. */
-function newCity(overrides: Partial<CityState> = {}): CityState {
-  return {
-    id: '00000000-0000-4000-8000-000000000000',
-    name: 'Teste',
-    era: 'medieval',
-    tick: 0,
-    size: MAP_SIZE,
-    tiles: Array(MAP_SIZE * MAP_SIZE).fill(null),
-    resources: { ...STARTING_RESOURCES },
-    population: 0,
-    ...overrides,
-  };
-}
+import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type Terrain } from '@sim-sitio/shared';
+import { applyAssignJob, applyBuild, applyDemolish } from './commands';
+import { newCity, peopleAt } from './testCity';
 
 describe('applyBuild', () => {
   it('constrói num tile vazio e cobra o custo', () => {
@@ -69,7 +55,7 @@ describe('applyBuild', () => {
   });
 
   it('recusa quando falta recurso', () => {
-    const poor = newCity({ resources: { gold: 10, food: 0, wood: 0 } });
+    const poor = newCity([], { resources: { gold: 10, food: 0, wood: 0 } });
     expect(applyBuild(poor, { x: 0, y: 0, building: 'lumberMill' }).ok).toBe(false);
   });
 });
@@ -85,5 +71,46 @@ describe('applyDemolish', () => {
 
   it('recusa tile vazio', () => {
     expect(applyDemolish(newCity(), { x: 0, y: 0 }).ok).toBe(false);
+  });
+});
+
+describe('moradores e comandos', () => {
+  it('demolir a casa manda embora só quem mora nela', () => {
+    const residents = [...peopleAt(0, 0, 2), { ...peopleAt(2, 0, 1)[0]!, id: 9 }];
+    const result = applyDemolish(newCity(['h.h'], { residents }), { x: 0, y: 0 });
+    expect(result.ok && result.state.residents.map((r) => r.id)).toEqual([9]);
+  });
+
+  it('dar função leva o morador ao trabalho e começa o turno na hora', () => {
+    const city = newCity(['hrf'], { tick: 50, residents: peopleAt(0, 0, 1) });
+    const result = applyAssignJob(city, { residentId: 1, job: 'farm' });
+    expect(result.ok && result.state.residents[0]).toMatchObject({ job: 'farm', work: { x: 2, y: 0 }, shiftStart: 50 });
+    expect(city.residents[0]!.job).toBeNull(); // função pura
+  });
+
+  it('trocar de função muda o local de trabalho', () => {
+    const city = newCity(['hrf', '.m.'], { residents: peopleAt(0, 0, 1) });
+    const farm = applyAssignJob(city, { residentId: 1, job: 'farm' });
+    if (!farm.ok) throw new Error('setup falhou');
+    const mill = applyAssignJob(farm.state, { residentId: 1, job: 'lumberMill' });
+    expect(mill.ok && mill.state.residents[0]!.work).toEqual({ x: 1, y: 1 });
+  });
+
+  it('trocar de função no descanso não pula o descanso', () => {
+    const residents = peopleAt(0, 0, 1, { job: 'farm', work: { x: 2, y: 0 } });
+    // Tick 310: saiu do trabalho no 300 e descansa até o 360.
+    const city = newCity(['hrf', '.m.'], { tick: 310, residents });
+    const result = applyAssignJob(city, { residentId: 1, job: 'lumberMill' });
+    expect(result.ok && result.state.residents[0]!.shiftStart).toBe(360);
+  });
+
+  it('recusa morador que não existe', () => {
+    expect(applyAssignJob(newCity(), { residentId: 7, job: 'farm' }).ok).toBe(false);
+  });
+
+  it('construir a estrada que faltava põe para trabalhar quem esperava', () => {
+    const city = newCity(['h.f'], { residents: peopleAt(0, 0, 1, { job: 'farm' }) });
+    const result = applyBuild(city, { x: 1, y: 0, building: 'road' });
+    expect(result.ok && result.state.residents[0]!.work).toEqual({ x: 2, y: 0 });
   });
 });

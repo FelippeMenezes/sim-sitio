@@ -6,15 +6,15 @@
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
-import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
+import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type Resident, type Tile } from '@sim-sitio/shared';
 import { WalkerLayer } from './WalkerLayer';
 import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
+import { CityClock } from './cityClock';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
 import { TREE_FRAMES, drawTree, drawWater, treeTicksPerFrame, treeVariant } from './terrainArt';
 import { WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
-import { previewResidents, type Resident } from './walkers';
 
 // Paleta do chão, inspirada nos city builders isométricos dos anos 90.
 const GRASS = [0x4f9a3f, 0x4a923b];
@@ -44,8 +44,6 @@ export type TileTapHandler = (x: number, y: number) => void;
 /** Opções do renderizador. */
 interface RendererOptions {
   onTileTap: TileTapHandler;
-  /** Enche a vila de moradores de mentira, para ver a animação antes de a regra existir. */
-  previewResidents: boolean;
   /** Máquina fraca: resolução 1×, sem custo extra de pixels. */
   lowEnd: boolean;
 }
@@ -97,6 +95,7 @@ export class IsoRenderer {
   /** Índices das construções com pelo menos 1 pessoa. Sai de `residents`. */
   private occupied = new Set<number>();
   private walkers: WalkerLayer | null = null;
+  private clock = new CityClock();
   /**
    * Texturas prontas de cada tipo + variante ("road:5", "farm:0"), criadas na
    * 1ª vez que aparecem. A estrada tem até 16 variantes, mas só as usadas são
@@ -208,7 +207,8 @@ export class IsoRenderer {
     this.tiles.forEach((_, index) => {
       this.placeSprite(index % state.size, Math.floor(index / state.size));
     });
-    this.setResidents([]);
+    this.clock.sync(state.tick, performance.now());
+    this.setResidents(state.residents);
 
     if (!this.centered) {
       this.centerOn(state.size / 2, state.size / 2);
@@ -237,20 +237,16 @@ export class IsoRenderer {
   /**
    * Diz quem mora e trabalha onde. Disso saem as duas coisas que se veem: as
    * construções ocupadas (fumaça, trigo, serra ligada) e as pessoas na rua.
-   *
-   * Fora do modo `?ocupado`, ainda ninguém manda moradores: falta a regra no
-   * servidor. Quando ela existir, o aviso dele chega aqui.
    */
   setResidents(residents: readonly Resident[]): void {
     const isStanding = (p: { x: number; y: number }) => {
       const tile = this.tiles[tileIndex(this.size, p.x, p.y)];
       return tile !== null && tile !== undefined && tile !== 'road';
     };
-    this.residents = this.options.previewResidents
-      ? previewResidents(this.tiles, this.size)
-      : residents
-          .filter(({ home }) => isStanding(home))
-          .map(({ home, work }) => ({ home, work: work && isStanding(work) ? work : null }));
+    // O aviso do tile demolido chega um instante antes do da lista nova.
+    this.residents = residents
+      .filter(({ home }) => isStanding(home))
+      .map((r) => (r.work && !isStanding(r.work) ? { ...r, work: null } : r));
 
     const before = this.occupied;
     this.occupied = new Set(
@@ -266,8 +262,19 @@ export class IsoRenderer {
     }
 
     this.walkers?.setResidents(this.residents, this.tiles, this.size);
-    this.walkers?.update(this.animationTick / (this.animationFps || 1));
+    this.walkers?.update(this.clock.seconds(performance.now()));
     this.requestRender();
+  }
+
+  /**
+   * Recebe o tick do servidor. Se alguém está na rua, pede um desenho: com o
+   * mapa parado, é isso que faz a caminhada começar.
+   */
+  syncClock(tick: number): void {
+    const now = performance.now();
+    this.clock.sync(tick, now);
+    this.walkers?.update(this.clock.seconds(now));
+    if (this.walkers?.hasVisible()) this.requestRender();
   }
 
   /**
@@ -385,7 +392,7 @@ export class IsoRenderer {
       const texture = this.currentTexture(tile);
       if (texture) tile.sprite.texture = texture;
     }
-    this.walkers?.update(this.animationTick / this.animationFps);
+    this.walkers?.update(this.clock.seconds(performance.now()));
     this.requestRender();
   }
 

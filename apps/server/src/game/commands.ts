@@ -1,4 +1,4 @@
-// Comandos do jogador (construir, demolir) como FUNÇÕES PURAS: recebem o estado
+// Comandos do jogador (construir, demolir, dar função) como FUNÇÕES PURAS: recebem o estado
 // e o comando e devolvem um estado novo ou um erro. Não acessam banco, rede nem
 // relógio, então dá para testar sem subir servidor (veja commands.test.ts).
 
@@ -7,11 +7,13 @@ import {
   isInsideMap,
   terrainAt,
   tileIndex,
+  type AssignJobPayload,
   type BuildPayload,
   type CityState,
   type DemolishPayload,
   type Resources,
 } from '@sim-sitio/shared';
+import { assignWorkplaces } from './jobs';
 
 /** Resultado de um comando: estado novo ou mensagem de erro. */
 export type CommandOutcome =
@@ -62,13 +64,18 @@ export function applyBuild(state: CityState, cmd: BuildPayload): CommandOutcome 
   const tiles = state.tiles.slice();
   tiles[index] = cmd.building;
 
+  // Uma estrada ou um local de trabalho novo pode dar serviço a quem esperava.
   return {
     ok: true,
-    state: { ...state, tiles, resources: subtract(state.resources, def.cost) },
+    state: assignWorkplaces({ ...state, tiles, resources: subtract(state.resources, def.cost) }),
   };
 }
 
-/** Esvazia o tile, se houver algo nele. Demolir não devolve recursos. */
+/**
+ * Esvazia o tile, se houver algo nele. Demolir não devolve recursos. Os
+ * moradores de uma casa demolida deixam a cidade, e quem perdeu o trabalho ou o
+ * caminho até ele procura outro da mesma função.
+ */
 export function applyDemolish(state: CityState, cmd: DemolishPayload): CommandOutcome {
   if (!isInsideMap(state.size, cmd.x, cmd.y)) {
     return { ok: false, error: 'Fora do mapa.' };
@@ -81,5 +88,26 @@ export function applyDemolish(state: CityState, cmd: DemolishPayload): CommandOu
 
   const tiles = state.tiles.slice();
   tiles[index] = null;
-  return { ok: true, state: { ...state, tiles } };
+  const residents = state.residents.filter(({ home }) => home.x !== cmd.x || home.y !== cmd.y);
+  return {
+    ok: true,
+    state: assignWorkplaces({
+      ...state,
+      tiles,
+      residents: residents.length === state.residents.length ? state.residents : residents,
+    }),
+  };
+}
+
+/**
+ * Dá ou troca a função de um morador. Sem vaga ou sem estrada, a escolha fica
+ * guardada e ele começa assim que der.
+ */
+export function applyAssignJob(state: CityState, cmd: AssignJobPayload): CommandOutcome {
+  const resident = state.residents.find(({ id }) => id === cmd.residentId);
+  if (!resident) return { ok: false, error: 'Esse morador não está mais na cidade.' };
+  if (resident.job === cmd.job) return { ok: true, state };
+
+  const residents = state.residents.map((r) => (r === resident ? { ...r, job: cmd.job } : r));
+  return { ok: true, state: assignWorkplaces({ ...state, residents }) };
 }

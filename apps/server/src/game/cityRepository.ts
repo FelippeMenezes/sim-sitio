@@ -7,6 +7,7 @@ import {
   STARTING_RESOURCES,
   type CityState,
   type Era,
+  type Resident,
   type Resources,
   type Tile,
 } from '@sim-sitio/shared';
@@ -23,7 +24,7 @@ function toState(row: City): CityState {
     size: row.mapSize,
     tiles: row.tiles as Tile[],
     resources: row.resources as unknown as Resources,
-    population: row.population,
+    residents: row.residents as unknown as Resident[],
   };
 }
 
@@ -55,7 +56,10 @@ export async function saveCity(state: CityState): Promise<void> {
       tick: state.tick,
       tiles: state.tiles,
       resources: { ...state.resources },
-      population: state.population,
+      // Objetos novos: o tipo JSON do Prisma não aceita interfaces direto.
+      residents: state.residents.map((r) => ({ ...r, home: { ...r.home }, work: r.work && { ...r.work } })),
+      // Repetida só para consultar o banco sem abrir o JSON. O jogo usa `residents`.
+      population: state.residents.length,
     },
   });
 }
