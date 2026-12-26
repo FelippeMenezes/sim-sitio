@@ -127,6 +127,11 @@ export class GameClient {
     );
   }
 
+  /** Avisa o servidor que o jogador tocou na árvore do tile (x, y). */
+  async touchTree(x: number, y: number): Promise<CommandResult> {
+    return this.send(() => this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('city:touchTree', { x, y }));
+  }
+
   // --- Para o React (useSyncExternalStore) -------------------------------
 
   /** Registra um ouvinte do HUD. Devolve a função que cancela o registro. */

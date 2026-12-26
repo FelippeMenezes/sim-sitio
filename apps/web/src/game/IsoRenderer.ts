@@ -5,8 +5,8 @@
 // de shader gerado em tempo de execução por versões pré-escritas. Assim a CSP
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
-import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
-import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type Resident, type Tile } from '@sim-sitio/shared';
+import { Application, Container, Culler, Graphics, Rectangle, Sprite, Texture, Ticker } from 'pixi.js';
+import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type JobType, type Resident, type Tile } from '@sim-sitio/shared';
 import { WalkerLayer } from './WalkerLayer';
 import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
@@ -14,7 +14,7 @@ import { CityClock } from './cityClock';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
 import { TREE_FRAMES, drawTree, drawWater, treeTicksPerFrame, treeVariant } from './terrainArt';
-import { WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
+import { WALKER_CELLS, WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
 
 // Paleta do chão, inspirada nos city builders isométricos dos anos 90.
 const GRASS = [0x4f9a3f, 0x4a923b];
@@ -102,6 +102,8 @@ export class IsoRenderer {
    * geradas.
    */
   private textures = new Map<string, Texture[]>();
+  /** Folhas dos moradores: uma imagem só por aparência + função, e os 32 recortes dela. */
+  private walkerSheets = new Map<string, { image: Texture; cells: Texture[] }>();
   /** Só o que tem mais de 1 quadro (construções e árvores): o relógio percorre só isto. */
   private animated = new Map<number, AnimatedTile>();
   private animationFps = 0;
@@ -154,9 +156,12 @@ export class IsoRenderer {
     const slow = this.options.lowEnd || this.app.renderer.name === 'canvas';
     this.walkers = new WalkerLayer(
       this.buildings,
-      (shirt, away) => this.walkerTextures(shirt, away),
-      // "Reduzir movimento": sem relógio, ninguém anda, então ninguém aparece.
-      this.animationFps === 0 ? 0 : slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
+      (look, job) => this.walkerSheet(look, job),
+      {
+        // "Reduzir movimento": sem relógio, ninguém anda, então ninguém aparece.
+        limit: this.animationFps === 0 ? 0 : slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
+        coarse: slow,
+      },
     );
 
     this.world.addChild(this.ground, this.buildings, this.cursor);
@@ -189,6 +194,11 @@ export class IsoRenderer {
     // eles: liberamos a memória de vídeo aqui.
     this.textures.forEach((frames) => frames.forEach((texture) => texture.destroy(true)));
     this.textures.clear();
+    this.walkerSheets.forEach(({ image, cells }) => {
+      cells.forEach((cell) => cell.destroy()); // só o recorte: a imagem é de todos
+      image.destroy(true);
+    });
+    this.walkerSheets.clear();
   }
 
   /** Redesenha a cidade inteira: na entrada e a cada reconexão. */
@@ -322,14 +332,39 @@ export class IsoRenderer {
     return this.cachedTextures(`${type}:${variant}`, art.frames(variant), (g, frame) => art.draw(g, frame, variant));
   }
 
-  /** Os 2 passos de um morador com esta roupa, de frente ou de costas. */
-  private walkerTextures(shirt: number, away: boolean): Texture[] {
-    return this.cachedTextures(
-      `walker:${shirt}:${away}`,
-      WALKER_STEPS,
-      (g, step) => drawWalker(g, step, shirt, away),
-      WALKER_FRAME,
+  /**
+   * Os 32 recortes de um morador (4 direções × ida e volta × 4 passos). Ficam
+   * todos numa imagem só, a "folha de sprites" dos jogos dos anos 90: a placa de
+   * vídeo desenha a multidão sem ficar trocando de imagem.
+   */
+  private walkerSheet(look: number, job: JobType): Texture[] {
+    const key = `${look}:${job}`;
+    const cached = this.walkerSheets.get(key);
+    if (cached) return cached.cells;
+
+    const { x, y, width, height } = WALKER_FRAME;
+    const columns = WALKER_STEPS * 2;
+    const corners = WALKER_CELLS.map((_, i) => ({ x: (i % columns) * width, y: Math.floor(i / columns) * height }));
+    const page = new Container();
+    WALKER_CELLS.forEach((cell, i) => {
+      const g = new Graphics();
+      drawWalker(g, cell, look, job);
+      g.position.set(corners[i]!.x - x, corners[i]!.y - y);
+      page.addChild(g);
+    });
+    const image = this.app.renderer.generateTexture({
+      target: page,
+      frame: new Rectangle(0, 0, columns * width, (WALKER_CELLS.length / columns) * height),
+      resolution: this.app.renderer.resolution,
+      antialias: false,
+      textureSourceOptions: { scaleMode: 'nearest' },
+    });
+    page.destroy({ children: true });
+    const cells = corners.map(
+      (corner) => new Texture({ source: image.source, frame: new Rectangle(corner.x, corner.y, width, height) }),
     );
+    this.walkerSheets.set(key, { image, cells });
+    return cells;
   }
 
   /** Os quadros de uma árvore balançando ao vento. */
@@ -346,11 +381,10 @@ export class IsoRenderer {
     key: string,
     count: number,
     draw: (g: Graphics, frame: number) => void,
-    area: { x: number; y: number; width: number; height: number } = ART_FRAME,
   ): Texture[] {
     const cached = this.textures.get(key);
     if (cached) return cached;
-    const frame = new Rectangle(area.x, area.y, area.width, area.height);
+    const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
     const frames: Texture[] = [];
     for (let i = 0; i < count; i++) {
       const g = new Graphics();

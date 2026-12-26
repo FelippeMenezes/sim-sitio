@@ -55,6 +55,15 @@ function emptiestHouse(state: CityState): Place | null {
   return best === null ? null : { x: best % state.size, y: Math.floor(best / state.size) };
 }
 
+/** Põe um morador novo, sem função, na casa mais vazia. Null se não há vaga. */
+export function addResident(state: CityState): CityState | null {
+  const home = emptiestHouse(state);
+  if (!home) return null;
+  const id = state.residents.reduce((max, r) => Math.max(max, r.id), 0) + 1;
+  const newcomer: Resident = { id, home, job: null, work: null, shiftStart: state.tick };
+  return { ...state, residents: [...state.residents, newcomer] };
+}
+
 /**
  * Avança a cidade um tick (TICK_MS). Função PURA: devolve um estado novo e não
  * mexe no recebido. `residents` só muda de referência quando a lista muda.
@@ -69,14 +78,7 @@ export function simulateTick(state: CityState): CityState {
     resources.food = Math.max(0, resources.food - state.residents.length);
   }
 
-  let residents = state.residents;
-  if (tick % ARRIVAL_TICKS === 0 && resources.food >= ARRIVAL_MIN_FOOD) {
-    const home = emptiestHouse(state);
-    if (home) {
-      const id = residents.reduce((max, r) => Math.max(max, r.id), 0) + 1;
-      residents = [...residents, { id, home, job: null, work: null, shiftStart: tick }];
-    }
-  }
-
-  return { ...state, tick, resources, residents };
+  const next = { ...state, tick, resources };
+  if (tick % ARRIVAL_TICKS !== 0 || resources.food < ARRIVAL_MIN_FOOD) return next;
+  return addResident(next) ?? next;
 }

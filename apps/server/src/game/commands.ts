@@ -4,6 +4,8 @@
 
 import {
   BUILDINGS,
+  CHEAT_AMOUNT,
+  cheatAt,
   isInsideMap,
   terrainAt,
   tileIndex,
@@ -12,8 +14,10 @@ import {
   type CityState,
   type DemolishPayload,
   type Resources,
+  type TouchTreePayload,
 } from '@sim-sitio/shared';
 import { assignWorkplaces } from './jobs';
+import { addResident } from './simulation';
 
 /** Resultado de um comando: estado novo ou mensagem de erro. */
 export type CommandOutcome =
@@ -110,4 +114,21 @@ export function applyAssignJob(state: CityState, cmd: AssignJobPayload): Command
 
   const residents = state.residents.map((r) => (r === resident ? { ...r, job: cmd.job } : r));
   return { ok: true, state: assignWorkplaces({ ...state, residents }) };
+}
+
+/**
+ * Toque numa árvore. As quatro especiais (veja cheats.ts no shared) dão recurso
+ * ou morador; as outras não fazem nada. Se construíram em cima, a árvore não
+ * está mais lá.
+ */
+export function applyTouchTree(state: CityState, cmd: TouchTreePayload): CommandOutcome {
+  const cheat = cheatAt(cmd.x, cmd.y);
+  if (!cheat || state.tiles[tileIndex(state.size, cmd.x, cmd.y)] !== null) return { ok: true, state };
+
+  if (cheat === 'resident') {
+    const next = addResident(state);
+    return next ? { ok: true, state: next } : { ok: false, error: 'Não há casa com vaga.' };
+  }
+  const resources = { ...state.resources, [cheat]: state.resources[cheat] + CHEAT_AMOUNT };
+  return { ok: true, state: { ...state, resources } };
 }

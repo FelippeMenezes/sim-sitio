@@ -6,7 +6,13 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import { Server } from 'socket.io';
 import type { ClientToServerEvents, ServerToClientEvents } from '@sim-sitio/shared';
-import { assignJobPayloadSchema, buildPayloadSchema, demolishPayloadSchema, joinPayloadSchema } from '@sim-sitio/shared/schemas';
+import {
+  assignJobPayloadSchema,
+  buildPayloadSchema,
+  demolishPayloadSchema,
+  joinPayloadSchema,
+  touchTreePayloadSchema,
+} from '@sim-sitio/shared/schemas';
 import { CityManager, roomOf } from './game/CityManager';
 import { prisma } from './db';
 import { createRateLimiter, isOriginAllowed, parseAllowedOrigins } from './security';
@@ -95,6 +101,13 @@ io.on('connection', (socket) => {
     if (!parsed.success || !socket.data.cityId) return ack(invalid);
     if (!canRunCommand()) return ack(TOO_FAST);
     ack(cities.assignJob(socket.data.cityId, parsed.data));
+  });
+
+  socket.on('city:touchTree', (payload, ack) => {
+    const parsed = touchTreePayloadSchema.safeParse(payload);
+    if (!parsed.success || !socket.data.cityId) return ack(invalid);
+    if (!canRunCommand()) return ack(TOO_FAST);
+    ack(cities.touchTree(socket.data.cityId, parsed.data));
   });
 });
 

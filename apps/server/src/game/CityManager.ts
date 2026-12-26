@@ -12,8 +12,9 @@ import {
   type CommandResult,
   type DemolishPayload,
   type ServerToClientEvents,
+  type TouchTreePayload,
 } from '@sim-sitio/shared';
-import { applyAssignJob, applyBuild, applyDemolish, type CommandOutcome } from './commands';
+import { applyAssignJob, applyBuild, applyDemolish, applyTouchTree, type CommandOutcome } from './commands';
 import { createCity, findCity, saveCity } from './cityRepository';
 import { simulateTick } from './simulation';
 
@@ -96,6 +97,11 @@ export class CityManager {
     return this.runCommand(cityId, applyAssignJob, cmd);
   }
 
+  /** Aplica o toque numa árvore. */
+  touchTree(cityId: string, cmd: TouchTreePayload): CommandResult {
+    return this.runCommand(cityId, applyTouchTree, cmd);
+  }
+
   /**
    * Roda um comando puro na cidade. Se der certo, troca o estado e avisa a
    * sala só do que mudou. `tile` é o tile em que o comando mexe, se houver.
@@ -117,6 +123,8 @@ export class CityManager {
     if (tile) {
       const building = outcome.state.tiles[tileIndex(outcome.state.size, tile.x, tile.y)] ?? null;
       room.emit('city:tile', { x: tile.x, y: tile.y, building });
+    }
+    if (state.resources !== outcome.state.resources) {
       room.emit('city:tick', { tick: outcome.state.tick, resources: outcome.state.resources });
     }
     this.announceResidents(state, outcome.state);

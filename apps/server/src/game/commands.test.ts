@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type Terrain } from '@sim-sitio/shared';
-import { applyAssignJob, applyBuild, applyDemolish } from './commands';
+import { applyAssignJob, applyBuild, applyDemolish, applyTouchTree } from './commands';
 import { newCity, peopleAt } from './testCity';
 
 describe('applyBuild', () => {
@@ -112,5 +112,32 @@ describe('moradores e comandos', () => {
     const city = newCity(['h.f'], { residents: peopleAt(0, 0, 1, { job: 'farm' }) });
     const result = applyBuild(city, { x: 1, y: 0, building: 'road' });
     expect(result.ok && result.state.residents[0]!.work).toEqual({ x: 2, y: 0 });
+  });
+});
+
+describe('applyTouchTree', () => {
+  it.each([
+    { x: 1, y: 1, gain: { gold: 510 } },
+    { x: 43, y: 0, gain: { wood: 110 } },
+    { x: 45, y: 46, gain: { food: 110 } },
+  ])('a árvore ($x, $y) dá 10 do seu recurso', ({ x, y, gain }) => {
+    const city = newCity();
+    const result = applyTouchTree(city, { x, y });
+    expect(result.ok && result.state.resources).toEqual({ ...STARTING_RESOURCES, ...gain });
+    expect(city.resources).toEqual(STARTING_RESOURCES); // função pura
+  });
+
+  it('a da esquerda traz 1 morador, se houver vaga', () => {
+    const result = applyTouchTree(newCity(['h']), { x: 1, y: 47 });
+    expect(result.ok && result.state.residents).toHaveLength(1);
+    expect(applyTouchTree(newCity(), { x: 1, y: 47 }).ok).toBe(false);
+    expect(applyTouchTree(newCity(['h'], { residents: peopleAt(0, 0, 5) }), { x: 1, y: 47 }).ok).toBe(false);
+  });
+
+  it('árvore comum, grama, fora do mapa e árvore derrubada não dão nada', () => {
+    const city = newCity(['', '.r']);
+    for (const at of [{ x: 0, y: 2 }, { x: 24, y: 24 }, { x: -1, y: 0 }, { x: 1, y: 1 }]) {
+      expect(applyTouchTree(city, at)).toEqual({ ok: true, state: city });
+    }
   });
 });

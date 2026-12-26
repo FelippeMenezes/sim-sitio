@@ -9,7 +9,7 @@
 
 import { z } from 'zod';
 import { BUILDING_TYPES } from './city';
-import type { AssignJobPayload, BuildPayload, DemolishPayload, JoinPayload } from './protocol';
+import type { AssignJobPayload, BuildPayload, DemolishPayload, JoinPayload, TouchTreePayload } from './protocol';
 import { JOB_TYPES } from './residents';
 
 /** Valida o `city:join`: o id precisa ser um UUID ou null. */
@@ -35,3 +35,9 @@ export const assignJobPayloadSchema = z.object({
   residentId: z.number().int().nonnegative(),
   job: z.enum(JOB_TYPES),
 }) satisfies z.ZodType<AssignJobPayload>;
+
+/** Valida o `city:touchTree`: coordenadas inteiras. */
+export const touchTreePayloadSchema = z.object({
+  x: z.number().int(),
+  y: z.number().int(),
+}) satisfies z.ZodType<TouchTreePayload>;
