@@ -38,10 +38,8 @@ describe('BUILDING_ART', () => {
     expect(BUILDING_ART[type].frames(OCCUPIED)).toBeGreaterThan(1);
   });
 
-  it('estrada sozinha fica parada; ligada a outra, é animada', () => {
-    expect(BUILDING_ART.road.frames(0)).toBe(1);
-    expect(BUILDING_ART.road.frames(1)).toBeGreaterThan(1);
-    expect(BUILDING_ART.road.frames(15)).toBeGreaterThan(1);
+  it('a estrada é parada em todos os formatos', () => {
+    for (let variant = 0; variant < 16; variant++) expect(BUILDING_ART.road.frames(variant)).toBe(1);
   });
 });
 

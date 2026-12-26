@@ -1,6 +1,6 @@
 // Arte da estrada: calçamento de pedra, meio-fio onde a rua acaba, trilho de
-// terra ligando às vizinhas e um viajante. O formato (reta, curva, ponta ou
-// cruzamento) é a "variante", uma soma de bits com os lados ligados.
+// terra ligando às vizinhas. O formato (reta, curva, ponta ou cruzamento) é a
+// "variante", uma soma de bits com os lados ligados.
 
 import type { Graphics } from 'pixi.js';
 import { BUILDINGS } from '@sim-sitio/shared';
@@ -20,10 +20,6 @@ export const ROAD_SIDES = [
   { dx: -1, dy: 0, point: { x: -16, y: -8 } }, // bit 8: cima-esquerda
 ] as const;
 
-/** Quadros do viajante andando na estrada (um passo por quadro). */
-export const ROAD_FRAMES = 8;
-const CENTER = { x: 0, y: 0 };
-
 export type Point = { x: number; y: number };
 
 /** Quais lados (0 a 3) estão ligados a outra estrada nesta variante. */
@@ -36,27 +32,10 @@ export function roadConnections(variant: number): number {
   return roadSides(variant).length;
 }
 
-/** Ponto a `t` (0 a 1) do caminho que vai de `a` até `b` passando pelo centro. */
-function pathPoint(a: Point, b: Point, t: number): Point {
-  const [from, to, k] = t < 0.5 ? [a, CENTER, t * 2] : [CENTER, b, t * 2 - 1];
-  return { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
-}
-
 const TRACK = 0xa8946c;
 const CURB = 0xb0a894;
 /** Pedras por lado do tile. */
 const STONES = 7;
-
-/** Um viajante com os pés em `p`: sombra, túnica clara do lado do sol, cabeça e chapéu. */
-function drawTraveler(g: Graphics, p: Point): void {
-  const x = Math.round(p.x);
-  const y = Math.round(p.y);
-  g.ellipse(x + 2, y, 3, 1.2).fill(SHADOW);
-  g.rect(x - 1, y - 5, 2, 5).fill(0x4f6fa0);
-  g.rect(x + 1, y - 5, 1, 5).fill(0x34496b);
-  g.rect(x - 1, y - 7, 3, 2).fill(0xe0b48a);
-  g.rect(x - 1, y - 8, 3, 1).fill(0x5a3a20);
-}
 
 /** Calçamento: a argamassa escura por baixo e as pedras por cima, em 3 tons. */
 function drawPaving(g: Graphics): void {
@@ -116,23 +95,14 @@ function drawCurbs(g: Graphics, sides: readonly number[]): void {
 }
 
 /**
- * Estrada, com um movimento para cada formato:
- *  - ponta (1 lado): o viajante vai até o meio e volta;
- *  - reta ou curva (2 lados): o viajante atravessa de um lado ao outro;
- *  - cruzamento (3 ou 4 lados): uma pracinha no meio e a passagem "em turnos",
- *    primeiro quem vai no sentido x, depois quem vai no sentido y, como num
- *    cruzamento de vila em que um espera o outro passar;
- *  - sozinha (0 lados): parada.
+ * Estrada: parada. Quem dá vida à rua são os moradores (WalkerLayer), que andam
+ * por cima dela. Com 3 ou 4 ligações, ganha uma pracinha no meio.
  */
-export function drawRoad(g: Graphics, frame: number, variant: number): void {
+export function drawRoad(g: Graphics, variant: number): void {
   const sides = roadSides(variant);
   drawPaving(g);
-
   drawTrack(g, sides);
   drawCurbs(g, sides);
-
-  const point = (side: number): Point => ROAD_SIDES[side]!.point;
-  const t = frame / ROAD_FRAMES;
 
   if (sides.length >= 3) {
     // Pracinha do cruzamento: um degrau de pedra, com a lateral aparecendo embaixo.
@@ -140,19 +110,5 @@ export function drawRoad(g: Graphics, frame: number, variant: number): void {
     g.poly(diamond(0, 1, 0.32)).fill(shade(CURB, 0.65));
     g.poly(diamond(0, 0, 0.32)).fill(shade(CURB, 1.12));
     g.poly(diamond(0, 0, 0.17)).fill(shade(CURB, 0.92));
-    // Metade dos quadros para o eixo x (lados 1 e 3), metade para o eixo y (0 e 2).
-    const half = ROAD_FRAMES / 2;
-    const [a, b] = frame < half ? [3, 1] : [0, 2];
-    const k = (frame % half) / half;
-    // Num cruzamento em T, um dos eixos só tem um braço: o viajante vem até o meio.
-    const from = sides.includes(a) ? point(a) : CENTER;
-    const to = sides.includes(b) ? point(b) : CENTER;
-    drawTraveler(g, pathPoint(from, to, k));
-  } else if (sides.length === 2) {
-    drawTraveler(g, pathPoint(point(sides[0]!), point(sides[1]!), t));
-  } else if (sides.length === 1) {
-    // Vai e volta: 0 → 1 → 0 ao longo do ciclo.
-    const k = t < 0.5 ? t * 2 : 2 - t * 2;
-    drawTraveler(g, pathPoint(point(sides[0]!), CENTER, k / 2));
   }
 }

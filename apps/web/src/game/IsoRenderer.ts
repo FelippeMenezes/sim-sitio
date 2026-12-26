@@ -7,11 +7,14 @@
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
 import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
+import { WalkerLayer } from './WalkerLayer';
 import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
 import { TREE_FRAMES, drawTree, drawWater, treeTicksPerFrame, treeVariant } from './terrainArt';
+import { WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
+import { previewResidents, type Resident } from './walkers';
 
 // Paleta do chão, inspirada nos city builders isométricos dos anos 90.
 const GRASS = [0x4f9a3f, 0x4a923b];
@@ -22,6 +25,8 @@ const MAP_DEPTH = 18; // espessura do "bloco de terra" sob o mapa
 const OUTLINE = { width: 1, color: 0x1a1a1a, alpha: 0.6 };
 /** O chão é dividido em blocos de N×N tiles para pular o que está fora da tela. */
 const CHUNK = 8;
+/** Máximo de moradores desenhados na rua, em máquina boa e em fraca. */
+const MAX_WALKERS = { normal: 300, lowEnd: 100 };
 
 /** Uma construção ou árvore animada no mapa: o sprite, seus quadros e onde está. */
 interface AnimatedTile {
@@ -39,8 +44,8 @@ export type TileTapHandler = (x: number, y: number) => void;
 /** Opções do renderizador. */
 interface RendererOptions {
   onTileTap: TileTapHandler;
-  /** Mostra toda construção como ocupada, para ver a animação antes de a regra existir. */
-  previewOccupied: boolean;
+  /** Enche a vila de moradores de mentira, para ver a animação antes de a regra existir. */
+  previewResidents: boolean;
   /** Máquina fraca: resolução 1×, sem custo extra de pixels. */
   lowEnd: boolean;
 }
@@ -75,7 +80,7 @@ interface RendererOptions {
  * Camadas, de baixo para cima:
  *   world
  *   ├── ground     (blocos de chão com grama e água, cada um um Graphics)
- *   ├── buildings  (um Sprite por construção ou árvore, ordenados pela profundidade)
+ *   ├── buildings  (um Sprite por construção, árvore ou morador na rua, ordenados pela profundidade)
  *   └── cursor     (o losango amarelo de seleção)
  */
 export class IsoRenderer {
@@ -87,8 +92,11 @@ export class IsoRenderer {
   private sprites = new Map<number, Sprite>();
   /** Cópia do mapa, para saber os vizinhos (a estrada muda de formato com eles). */
   private tiles: Tile[] = [];
-  /** Índices das construções com pelo menos 1 pessoa. Quem decide é o servidor (veja setOccupied). */
+  /** Quem mora e trabalha onde. Quem decide é o servidor (veja setResidents). */
+  private residents: readonly Resident[] = [];
+  /** Índices das construções com pelo menos 1 pessoa. Sai de `residents`. */
   private occupied = new Set<number>();
+  private walkers: WalkerLayer | null = null;
   /**
    * Texturas prontas de cada tipo + variante ("road:5", "farm:0"), criadas na
    * 1ª vez que aparecem. A estrada tem até 16 variantes, mas só as usadas são
@@ -144,6 +152,14 @@ export class IsoRenderer {
     host.appendChild(this.app.canvas);
     this.animationFps = mapAnimationFps(this.options.lowEnd || this.app.renderer.name === 'canvas');
 
+    const slow = this.options.lowEnd || this.app.renderer.name === 'canvas';
+    this.walkers = new WalkerLayer(
+      this.buildings,
+      (shirt, away) => this.walkerTextures(shirt, away),
+      // "Reduzir movimento": sem relógio, ninguém anda, então ninguém aparece.
+      this.animationFps === 0 ? 0 : slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
+    );
+
     this.world.addChild(this.ground, this.buildings, this.cursor);
     this.app.stage.addChild(this.world);
 
@@ -181,6 +197,7 @@ export class IsoRenderer {
     this.size = state.size;
     this.drawGround();
 
+    this.walkers?.setResidents([], [], 0); // tira os moradores antes de limpar o resto
     this.buildings.removeChildren().forEach((child) => child.destroy());
     this.sprites.clear();
     this.animated.clear();
@@ -191,6 +208,7 @@ export class IsoRenderer {
     this.tiles.forEach((_, index) => {
       this.placeSprite(index % state.size, Math.floor(index / state.size));
     });
+    this.setResidents([]);
 
     if (!this.centered) {
       this.centerOn(state.size / 2, state.size / 2);
@@ -206,28 +224,50 @@ export class IsoRenderer {
    */
   setTile(x: number, y: number, tile: Tile): void {
     this.tiles[tileIndex(this.size, x, y)] = tile;
-    this.occupied.delete(tileIndex(this.size, x, y)); // construção nova começa vazia
     this.placeSprite(x, y);
     for (const n of variantNeighbors(x, y)) {
       if (isInsideMap(this.size, n.x, n.y) && this.tiles[tileIndex(this.size, n.x, n.y)] === 'road') {
         this.placeSprite(n.x, n.y);
       }
     }
+    // Uma estrada a mais ou a menos muda as rotas; uma casa demolida, os moradores.
+    this.setResidents(this.residents);
   }
 
   /**
-   * Marca se há pelo menos 1 pessoa na construção de (x, y), o que troca o
-   * desenho dela (fumaça na casa, trigo na fazenda, serra ligada).
+   * Diz quem mora e trabalha onde. Disso saem as duas coisas que se veem: as
+   * construções ocupadas (fumaça, trigo, serra ligada) e as pessoas na rua.
    *
-   * Ainda ninguém chama: falta a regra de quem mora e trabalha onde. Quando ela
-   * existir no servidor, o aviso dele chega aqui.
+   * Fora do modo `?ocupado`, ainda ninguém manda moradores: falta a regra no
+   * servidor. Quando ela existir, o aviso dele chega aqui.
    */
-  setOccupied(x: number, y: number, occupied: boolean): void {
-    const index = tileIndex(this.size, x, y);
-    if (this.occupied.has(index) === occupied) return;
-    if (occupied) this.occupied.add(index);
-    else this.occupied.delete(index);
-    this.placeSprite(x, y);
+  setResidents(residents: readonly Resident[]): void {
+    const isStanding = (p: { x: number; y: number }) => {
+      const tile = this.tiles[tileIndex(this.size, p.x, p.y)];
+      return tile !== null && tile !== undefined && tile !== 'road';
+    };
+    this.residents = this.options.previewResidents
+      ? previewResidents(this.tiles, this.size)
+      : residents
+          .filter(({ home }) => isStanding(home))
+          .map(({ home, work }) => ({ home, work: work && isStanding(work) ? work : null }));
+
+    const before = this.occupied;
+    this.occupied = new Set(
+      this.residents
+        .flatMap(({ home, work }) => (work ? [home, work] : [home]))
+        .map((p) => tileIndex(this.size, p.x, p.y)),
+    );
+    // Só redesenha quem mudou de estado.
+    for (const index of new Set([...before, ...this.occupied])) {
+      if (before.has(index) !== this.occupied.has(index)) {
+        this.placeSprite(index % this.size, Math.floor(index / this.size));
+      }
+    }
+
+    this.walkers?.setResidents(this.residents, this.tiles, this.size);
+    this.walkers?.update(this.animationTick / (this.animationFps || 1));
+    this.requestRender();
   }
 
   /**
@@ -242,7 +282,7 @@ export class IsoRenderer {
     this.sprites.delete(index);
     this.animated.delete(index);
 
-    const occupied = this.options.previewOccupied || this.occupied.has(index);
+    const occupied = this.occupied.has(index);
     const frames = tile
       ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y, occupied))
       : terrainAt(x, y) === 'tree'
@@ -275,6 +315,16 @@ export class IsoRenderer {
     return this.cachedTextures(`${type}:${variant}`, art.frames(variant), (g, frame) => art.draw(g, frame, variant));
   }
 
+  /** Os 2 passos de um morador com esta roupa, de frente ou de costas. */
+  private walkerTextures(shirt: number, away: boolean): Texture[] {
+    return this.cachedTextures(
+      `walker:${shirt}:${away}`,
+      WALKER_STEPS,
+      (g, step) => drawWalker(g, step, shirt, away),
+      WALKER_FRAME,
+    );
+  }
+
   /** Os quadros de uma árvore balançando ao vento. */
   private treeTextures(variant: number): Texture[] {
     return this.cachedTextures(`tree:${variant}`, TREE_FRAMES, (g, frame) => drawTree(g, frame, variant));
@@ -285,10 +335,15 @@ export class IsoRenderer {
    * Desenhar formas (Graphics) custa caro; copiar uma textura pronta é barato,
    * e sprites com a mesma textura são desenhados juntos pelo WebGL.
    */
-  private cachedTextures(key: string, count: number, draw: (g: Graphics, frame: number) => void): Texture[] {
+  private cachedTextures(
+    key: string,
+    count: number,
+    draw: (g: Graphics, frame: number) => void,
+    area: { x: number; y: number; width: number; height: number } = ART_FRAME,
+  ): Texture[] {
     const cached = this.textures.get(key);
     if (cached) return cached;
-    const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
+    const frame = new Rectangle(area.x, area.y, area.width, area.height);
     const frames: Texture[] = [];
     for (let i = 0; i < count; i++) {
       const g = new Graphics();
@@ -330,6 +385,7 @@ export class IsoRenderer {
       const texture = this.currentTexture(tile);
       if (texture) tile.sprite.texture = texture;
     }
+    this.walkers?.update(this.animationTick / this.animationFps);
     this.requestRender();
   }
 
@@ -338,6 +394,7 @@ export class IsoRenderer {
    * culling). Vale o mais rápido da tela; null se nada na tela se mexe.
    */
   private ticksToNextFrame(): number | null {
+    if (this.walkers?.hasVisible()) return 1;
     let ticks: number | null = null;
     for (const tile of this.animated.values()) {
       if (tile.sprite.culled) continue;
