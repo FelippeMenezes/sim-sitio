@@ -2,33 +2,38 @@
 // basta montar um estado, aplicar o comando e conferir o resultado.
 
 import { describe, expect, it } from 'vitest';
-import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type Terrain } from '@sim-sitio/shared';
-import { applyAssignJob, applyBuild, applyDemolish, applyTouchTree } from './commands';
+import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type CityState, type Terrain } from '@sim-sitio/shared';
+import { applyAssignJob, applyBuild, applyDemolish, applySendToWork, applyTouchTree } from './commands';
 import { newCity, peopleAt } from './testCity';
+
+/** Uma linha do mapa que é grama nas primeiras colunas: no canto de cima há mar. */
+const LAND = 20;
+/** As linhas vazias acima de LAND, para desenhar a cidade de teste em terra. */
+const ABOVE = Array<string>(LAND).fill('');
 
 describe('applyBuild', () => {
   it('constrói num tile vazio e cobra o custo', () => {
-    const result = applyBuild(newCity(), { x: 2, y: 3, building: 'house' });
+    const result = applyBuild(newCity(), { x: 2, y: LAND, building: 'house' });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.state.tiles[3 * MAP_SIZE + 2]).toBe('house');
+    expect(result.state.tiles[LAND * MAP_SIZE + 2]).toBe('house');
     expect(result.state.resources).toEqual({ gold: 480, food: 100, wood: 90 });
   });
 
   it('não altera o estado original (função pura)', () => {
     const city = newCity();
-    applyBuild(city, { x: 0, y: 0, building: 'road' });
+    applyBuild(city, { x: 0, y: LAND, building: 'road' });
 
-    expect(city.tiles[0]).toBeNull();
+    expect(city.tiles[LAND * MAP_SIZE]).toBeNull();
     expect(city.resources.gold).toBe(500);
   });
 
   it('recusa tile ocupado', () => {
-    const first = applyBuild(newCity(), { x: 1, y: 1, building: 'road' });
+    const first = applyBuild(newCity(), { x: 1, y: LAND, building: 'road' });
     if (!first.ok) throw new Error('setup falhou');
 
-    const second = applyBuild(first.state, { x: 1, y: 1, building: 'house' });
+    const second = applyBuild(first.state, { x: 1, y: LAND, building: 'house' });
     expect(second).toEqual({ ok: false, error: 'Esse terreno já está ocupado.' });
   });
 
@@ -62,11 +67,11 @@ describe('applyBuild', () => {
 
 describe('applyDemolish', () => {
   it('esvazia o tile', () => {
-    const built = applyBuild(newCity(), { x: 4, y: 4, building: 'farm' });
+    const built = applyBuild(newCity(), { x: 4, y: LAND, building: 'farm' });
     if (!built.ok) throw new Error('setup falhou');
 
-    const result = applyDemolish(built.state, { x: 4, y: 4 });
-    expect(result.ok && result.state.tiles[4 * MAP_SIZE + 4]).toBeNull();
+    const result = applyDemolish(built.state, { x: 4, y: LAND });
+    expect(result.ok && result.state.tiles[LAND * MAP_SIZE + 4]).toBeNull();
   });
 
   it('recusa tile vazio', () => {
@@ -109,15 +114,15 @@ describe('moradores e comandos', () => {
   });
 
   it('construir a estrada que faltava põe para trabalhar quem esperava', () => {
-    const city = newCity(['h.f'], { residents: peopleAt(0, 0, 1, { job: 'farm' }) });
-    const result = applyBuild(city, { x: 1, y: 0, building: 'road' });
-    expect(result.ok && result.state.residents[0]!.work).toEqual({ x: 2, y: 0 });
+    const city = newCity([...ABOVE, 'h.f'], { residents: peopleAt(0, LAND, 1, { job: 'farm' }) });
+    const result = applyBuild(city, { x: 1, y: LAND, building: 'road' });
+    expect(result.ok && result.state.residents[0]!.work).toEqual({ x: 2, y: LAND });
   });
 });
 
 describe('applyTouchTree', () => {
   it.each([
-    { x: 1, y: 1, gain: { gold: 510 } },
+    { x: 3, y: 0, gain: { gold: 510 } },
     { x: 43, y: 0, gain: { wood: 110 } },
     { x: 45, y: 46, gain: { food: 110 } },
   ])('a árvore ($x, $y) dá 10 do seu recurso', ({ x, y, gain }) => {
@@ -135,9 +140,58 @@ describe('applyTouchTree', () => {
   });
 
   it('árvore comum, grama, fora do mapa e árvore derrubada não dão nada', () => {
-    const city = newCity(['', '.r']);
-    for (const at of [{ x: 0, y: 2 }, { x: 24, y: 24 }, { x: -1, y: 0 }, { x: 1, y: 1 }]) {
+    const city = newCity(['...r']);
+    for (const at of [{ x: 0, y: 12 }, { x: 24, y: 24 }, { x: -1, y: 0 }, { x: 3, y: 0 }]) {
       expect(applyTouchTree(city, at)).toEqual({ ok: true, state: city });
     }
+  });
+});
+
+describe('applySendToWork (morador levado até o local)', () => {
+  /** Leva o morador 1 ao tile (x, y). */
+  const send = (city: CityState, x: number, y: number) => applySendToWork(city, { residentId: 1, x, y });
+
+  it('trabalha no local apontado, mesmo havendo outro mais perto, e continua nele', () => {
+    const city = newCity(['hrrrf', '.f...'], { tick: 50, residents: peopleAt(0, 0, 1) });
+    const result = send(city, 4, 0);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.state.residents[0]).toMatchObject({ job: 'farm', work: { x: 4, y: 0 }, shiftStart: 50 });
+    // Uma obra qualquer refaz a distribuição e não pode mudar a escolha.
+    const later = applyBuild(result.state, { x: 9, y: 0, building: 'road' });
+    expect(later.ok && later.state.residents[0]!.work).toEqual({ x: 4, y: 0 });
+    expect(city.residents[0]!.job).toBeNull(); // função pura
+  });
+
+  it('a função vem da construção: da fazenda para a serraria', () => {
+    const residents = peopleAt(0, 0, 1, { job: 'farm', work: { x: 2, y: 0 } });
+    const result = send(newCity(['hrf', '.m.'], { residents }), 1, 1);
+    expect(result.ok && result.state.residents[0]).toMatchObject({ job: 'lumberMill', work: { x: 1, y: 1 } });
+  });
+
+  it('voltar para o mesmo local não mexe no turno', () => {
+    const city = newCity(['hrf'], { tick: 100, residents: peopleAt(0, 0, 1, { job: 'farm', work: { x: 2, y: 0 } }) });
+    expect(send(city, 2, 0)).toEqual({ ok: true, state: city });
+  });
+
+  it('não pula o descanso', () => {
+    const residents = peopleAt(0, 0, 1, { job: 'farm', work: { x: 2, y: 0 } });
+    const result = send(newCity(['hrf', '.m.'], { tick: 310, residents }), 1, 1);
+    expect(result.ok && result.state.residents[0]!.shiftStart).toBe(360);
+  });
+
+  it('a vaga que ele deixa vai para quem esperava', () => {
+    const workers = peopleAt(0, 0, 5, { job: 'lumberMill', work: { x: 1, y: 1 } });
+    const waiting = { ...peopleAt(0, 0, 1, { job: 'lumberMill' })[0]!, id: 6 };
+    const result = send(newCity(['hrf', '.m.'], { residents: [...workers, waiting] }), 2, 0);
+    expect(result.ok && result.state.residents.at(-1)!.work).toEqual({ x: 1, y: 1 });
+  });
+
+  it('sem vaga, sem estrada ou fora de um local de trabalho, recusa', () => {
+    const full = peopleAt(0, 0, 5, { job: 'lumberMill', work: { x: 2, y: 0 } }).map((r) => ({ ...r, id: r.id + 1 }));
+    expect(send(newCity(['hrm'], { residents: [...peopleAt(0, 0, 1), ...full] }), 2, 0)).toMatchObject({ error: 'Serraria sem vaga.' });
+    const city = newCity(['hr.f'], { residents: peopleAt(0, 0, 1) });
+    expect(send(city, 3, 0).ok).toBe(false); // falta estrada
+    for (const [x, y] of [[0, 0], [1, 0], [2, 0], [-1, 0], [999, 0]] as const) expect(send(city, x, y).ok).toBe(false);
+    expect(applySendToWork(city, { residentId: 7, x: 3, y: 0 }).ok).toBe(false);
   });
 });

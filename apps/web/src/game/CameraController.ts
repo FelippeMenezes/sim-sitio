@@ -15,6 +15,15 @@ interface CameraCallbacks {
   onChange(): void;
   /** Toque ou clique "limpo" (sem arrastar): posição na tela. */
   onTap(screen: Point): void;
+  /**
+   * O dedo desceu aqui: há algo para pegar? Se sim, arrastar leva essa coisa em
+   * vez de mover o mapa.
+   */
+  canGrab(screen: Point, touch: boolean): boolean;
+  /** Levando o que foi pego: a posição do ponteiro na tela. */
+  onCarry(screen: Point): void;
+  /** Soltou o que levava. `false` = gesto cancelado, não vale como entrega. */
+  onRelease(dropped: boolean): void;
   /** Mouse passando por cima (só desktop). `null` quando sai do canvas. */
   onHover(screen: Point | null): void;
 }
@@ -28,6 +37,7 @@ const TAP_TOLERANCE_PX = 8;
  * Move e dá zoom no mapa usando Pointer Events: UMA API para mouse, toque e
  * caneta. Gestos:
  *   - 1 dedo ou mouse arrastando  → move o mapa
+ *   - arrastando algo que se pega → leva essa coisa (veja canGrab)
  *   - 2 dedos (pinça)              → zoom e movimento
  *   - roda do mouse                → zoom
  *   - tocar/clicar sem arrastar    → onTap
@@ -40,6 +50,8 @@ export class CameraController {
   private downAt: Point | null = null;
   /** Vira true quando o gesto deixou de ser um "toque". */
   private gestured = false;
+  /** O gesto começou em cima de algo que se pega. Só vira "levar" ao arrastar: parado, ainda é toque. */
+  private grabbed = false;
   private lastPinch: { dist: number; mid: Point } | null = null;
   private abort = new AbortController();
 
@@ -90,7 +102,9 @@ export class CameraController {
     if (this.pointers.size === 1) {
       this.downAt = this.pos(e);
       this.gestured = false;
+      this.grabbed = this.callbacks.canGrab(this.downAt, e.pointerType !== 'mouse');
     } else if (this.pointers.size === 2) {
+      this.letGo(false); // o 2º dedo quer dar zoom: devolve o que estava na mão
       this.gestured = true; // dois dedos nunca viram toque
       this.lastPinch = this.pinch();
     }
@@ -112,7 +126,9 @@ export class CameraController {
       if (this.downAt && distance(this.downAt, current) > TAP_TOLERANCE_PX) {
         this.gestured = true;
       }
-      if (this.gestured) {
+      if (this.gestured && this.grabbed) {
+        this.callbacks.onCarry(current);
+      } else if (this.gestured) {
         this.world.x += current.x - prev.x;
         this.world.y += current.y - prev.y;
         this.callbacks.onChange();
@@ -132,14 +148,24 @@ export class CameraController {
     if (this.pointers.size === 1 && !this.gestured) {
       this.callbacks.onTap(this.pos(e));
     }
+    // Num gesto rápido, o último movimento avisado fica para trás de onde soltou.
+    if (this.grabbed && this.gestured) this.callbacks.onCarry(this.pos(e));
+    this.letGo(true);
     this.release(e.pointerId);
   };
 
   /** O sistema cancelou o gesto (ex.: notificação no celular): nunca vira toque. */
   private onCancel = (e: PointerEvent) => {
+    this.letGo(false);
     this.gestured = true;
     this.release(e.pointerId);
   };
+
+  /** Encerra o "levar", se havia algo na mão. */
+  private letGo(dropped: boolean): void {
+    if (this.grabbed && this.gestured) this.callbacks.onRelease(dropped);
+    this.grabbed = false;
+  }
 
   /** Esquece um ponteiro que saiu e encerra a pinça se for o caso. */
   private release(pointerId: number): void {

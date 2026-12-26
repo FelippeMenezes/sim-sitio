@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Tile } from '@sim-sitio/shared';
-import { roadsTo, routeFrom, spread, stepAt, walkerAt, type Point } from './walkers';
+import { insideUntil, roadsTo, routeFrom, spread, stepAt, walkerAt, type Point } from './walkers';
 
 const LETTERS: Record<string, Tile> = { r: 'road', h: 'house', f: 'farm', m: 'lumberMill' };
 
@@ -36,6 +36,16 @@ describe('rota', () => {
 
   it('diagonal não conta como caminho', () => {
     expect(route(['hr.', '..r', '..f'], { x: 0, y: 0 }, { x: 2, y: 2 })).toBeNull();
+  });
+});
+
+describe('insideUntil (levado pela mão até o trabalho)', () => {
+  it('fica lá dentro até o fim do turno atual ou, no descanso, do próximo', () => {
+    expect(insideUntil(-30)).toBe(600); // turno ainda vai começar
+    expect(insideUntil(0)).toBe(600);
+    expect(insideUntil(599)).toBe(600);
+    expect(insideUntil(650)).toBe(720 + 600);
+    expect(insideUntil(720 + 10)).toBe(720 + 600);
   });
 });
 

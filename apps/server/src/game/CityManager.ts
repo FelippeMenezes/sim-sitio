@@ -12,9 +12,10 @@ import {
   type CommandResult,
   type DemolishPayload,
   type ServerToClientEvents,
+  type SendToWorkPayload,
   type TouchTreePayload,
 } from '@sim-sitio/shared';
-import { applyAssignJob, applyBuild, applyDemolish, applyTouchTree, type CommandOutcome } from './commands';
+import { applyAssignJob, applyBuild, applyDemolish, applySendToWork, applyTouchTree, type CommandOutcome } from './commands';
 import { createCity, findCity, saveCity } from './cityRepository';
 import { simulateTick } from './simulation';
 
@@ -95,6 +96,11 @@ export class CityManager {
   /** Aplica a escolha de função de um morador. */
   assignJob(cityId: string, cmd: AssignJobPayload): CommandResult {
     return this.runCommand(cityId, applyAssignJob, cmd);
+  }
+
+  /** Aplica a ida de um morador para o local que o jogador apontou. */
+  sendToWork(cityId: string, cmd: SendToWorkPayload): CommandResult {
+    return this.runCommand(cityId, applySendToWork, cmd);
   }
 
   /** Aplica o toque numa árvore. */

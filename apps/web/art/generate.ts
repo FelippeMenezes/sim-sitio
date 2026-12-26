@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { ART_FRAME, ATLAS_ZOOM, BUILDING_COLUMNS, STRIPS, cellArea, type Area, type SpriteName } from '../src/game/spriteAtlas.ts';
-import { LOOKS, WALKER_CELLS, WALKER_FRAME, WALKER_JOBS } from '../src/game/walkerArt.ts';
+import { LOOKS, OUTFITS, POSES, STANDING, WALKER_CELLS, WALKER_FRAME, WALKER_JOBS, poseIndex } from '../src/game/walkerArt.ts';
 import { FARM_FRAMES, farmModel } from './farmModel.ts';
 import { houseModel } from './houseModel.ts';
 import { MILL_FRAMES, lumberMillModel } from './lumberMillModel.ts';
@@ -14,7 +14,7 @@ import { encodePng, type Bitmap } from './png.ts';
 import { photograph, type Photo, type Shape } from './raytracer.ts';
 import { SMOKE_FRAMES, paintSmoke, smokePuffs } from './smoke.ts';
 import { TREE_MODELS } from './treeModel.ts';
-import { walkerModel } from './walkerModel.ts';
+import { posedModel, walkerModel } from './walkerModel.ts';
 
 /** Uma foto a tirar. */
 interface Shot {
@@ -59,7 +59,18 @@ function listShots(): Shot[] {
       take: () => photograph(walkerModel(cell, look, job), WALKER_FRAME, ATLAS_ZOOM),
     }),
   );
-  return [...buildings, ...walkers];
+  const poses = LOOKS.flatMap((_, look) =>
+    OUTFITS.flatMap((outfit) =>
+      Array.from({ length: POSES }, (_, pose): Shot => ({
+        sheet: 'walkers',
+        label: `pose ${pose} ${look} ${outfit}`,
+        index: poseIndex(look, outfit, pose),
+        frame: WALKER_FRAME,
+        take: () => photograph(posedModel(look, outfit, pose), WALKER_FRAME, ATLAS_ZOOM, 8, pose === STANDING),
+      })),
+    ),
+  );
+  return [...buildings, ...walkers, ...poses];
 }
 
 /** "Revela" a foto: luz linear com cor multiplicada pela transparência → RGBA comum. */

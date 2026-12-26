@@ -52,7 +52,7 @@ Tudo nos planos grátis:
 
 ## Arquitetura
 
-**Servidor autoritativo.** O navegador só envia intenções (`city:build`, `city:demolish`, `city:assignJob`) e desenha o que recebe. Todas as regras e validações rodam no servidor, então o jogador não consegue trapacear pelo DevTools.
+**Servidor autoritativo.** O navegador só envia intenções (`city:build`, `city:demolish`, `city:assignJob`, `city:sendToWork`) e desenha o que recebe. Todas as regras e validações rodam no servidor, então o jogador não consegue trapacear pelo DevTools.
 
 **Cidades em memória, banco como "lugar de dormir".**
 - O `CityManager` mantém as cidades ativas na memória e roda um tick a cada 2s.
@@ -67,6 +67,7 @@ Tudo nos planos grátis:
 - Com 10 de comida no estoque e vaga em alguma casa, chega 1 morador a cada 5 minutos. Cabem 5 por casa.
 - Cada morador consome 10 de comida por dia (24 horas de cidade ativa).
 - O jogador escolhe a função de cada um (fazenda ou serraria) e pode trocar. O servidor escolhe o local mais perto com vaga e com estrada até a casa. Sem estrada, ele não sai de casa.
+- Também dá para pegar o morador com o mouse ou o dedo e soltar na fazenda ou serraria. Aí quem escolhe o local é o jogador; o servidor só confere a vaga e a estrada. Quem não tem trabalho espera na frente de casa.
 - O turno dura 10 minutos desde a saída de casa, e o descanso, 2 minutos desde a saída do trabalho. A produção entra no fim do turno:
   - fazenda (10 vagas): 15 de comida e 1 de ouro por trabalhador;
   - serraria (5 vagas): 10 de madeira e 2 de ouro por trabalhador.
@@ -74,10 +75,10 @@ Tudo nos planos grátis:
 - Os números ficam em `packages/shared/src` (`city.ts`, `buildings.ts`, `residents.ts`).
 
 **Mapa igual para todos.**
-- O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras.
+- O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras (`P` é pinheiro, `C` é coqueiro, `T` são as outras árvores). Toda linha tem 48 letras.
 - É constante do jogo: não vai para o banco nem para a rede.
 - Não se constrói na água. Construir sobre uma árvore a remove, e ela volta se a construção for demolida.
-- A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 10 e verde-claro depois disso. É só visual.
+- A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 10 e verde-claro depois disso. Em volta do mar há 1 tile de areia, e ali a conta começa onde a areia acaba. É só visual: na areia também se constrói. Pinheiro só cresce no verde-escuro, coqueiro fica em volta do mar e o verde-claro não tem árvore.
 - As árvores e a água são paradas, para não gastar processador.
 
 **Rede econômica.**

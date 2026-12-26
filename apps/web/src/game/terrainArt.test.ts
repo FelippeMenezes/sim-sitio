@@ -1,26 +1,55 @@
 // Testes das decisões de desenho do terreno: cor do chão, margem da água e tipo de árvore.
 
 import { describe, expect, it } from 'vitest';
-import { MAP_SIZE, terrainAt } from '@sim-sitio/shared';
+import { MAP_SIZE, terrainAt, treeKindAt, type TreeKind } from '@sim-sitio/shared';
 import { TREE_VARIANTS } from './spriteAtlas';
-import { distanceToWater, groundColors, shoreSides, treeVariant } from './terrainArt';
+import { distanceToWater, greenAt, groundColors, isBeach, shoreSides, treeVariant } from './terrainArt';
 
 describe('cor do chão', () => {
   it('muda depois de 5 e depois de 10 tiles da água', () => {
-    const [dark, medium, light] = [groundColors(1), groundColors(6), groundColors(11)];
+    const [dark, medium, light] = [greenAt(1), greenAt(6), greenAt(11)];
     expect(new Set([dark, medium, light]).size).toBe(3);
-    expect(groundColors(5)).toBe(dark);
-    expect(groundColors(5.1)).toBe(medium);
-    expect(groundColors(10)).toBe(medium);
-    expect(groundColors(10.1)).toBe(light);
+    expect(greenAt(5)).toBe(dark);
+    expect(greenAt(5.1)).toBe(medium);
+    expect(greenAt(10)).toBe(medium);
+    expect(greenAt(10.1)).toBe(light);
   });
 
   it('mede a distância em linha reta até a água mais próxima', () => {
     expect(distanceToWater(9, 13)).toBe(0); // dentro do lago
-    // Na linha 0, o rio passa em x = 8, e a outra água está longe.
-    expect(terrainAt(8, 0)).toBe('water');
-    expect(distanceToWater(3, 0)).toBe(5);
-    expect(distanceToWater(2, 0)).toBe(6);
+    // Na linha 37, o lago termina em x = 15, e a outra água está longe.
+    expect(terrainAt(15, 37)).toBe('water');
+    expect(distanceToWater(20, 37)).toBe(5);
+    expect(distanceToWater(21, 37)).toBe(6);
+  });
+});
+
+describe('praia', () => {
+  it('toda terra que encosta no mar é areia, e a areia nunca está na água', () => {
+    // Percorre o mar a partir da quina de cima.
+    const pending = [{ x: 0, y: 0 }];
+    const sea = new Set(['0,0']);
+    for (let at = pending.pop(); at; at = pending.pop()) {
+      expect(isBeach(at.x, at.y)).toBe(false);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const next = { x: at.x + dx, y: at.y + dy };
+        const key = `${next.x},${next.y}`;
+        if (next.x < 0 || next.y < 0 || sea.has(key)) continue;
+        if (terrainAt(next.x, next.y) !== 'water') {
+          expect(isBeach(next.x, next.y)).toBe(true);
+          continue;
+        }
+        sea.add(key);
+        pending.push(next);
+      }
+    }
+    expect(sea.size).toBeGreaterThan(1);
+  });
+
+  it('rio e lago não têm praia: a grama vai até a água', () => {
+    expect(isBeach(16, 37)).toBe(false); // colado no lago
+    expect(groundColors(16, 37)).toBe(greenAt(1));
+    for (let y = 0; y < MAP_SIZE; y++) for (let x = 25; x < MAP_SIZE; x++) expect(isBeach(x, y)).toBe(false);
   });
 });
 
@@ -47,18 +76,36 @@ describe('shoreSides', () => {
 });
 
 describe('treeVariant', () => {
-  it('é sempre a mesma para a mesma posição e usa todas as variantes', () => {
-    expect(treeVariant(5, 9)).toBe(treeVariant(5, 9));
-    const used = new Set(Array.from({ length: MAP_SIZE }, (_, x) => treeVariant(x, 0)));
-    expect(used).toEqual(new Set(Array.from({ length: TREE_VARIANTS }, (_, i) => i)));
+  it('é sempre a mesma na mesma posição, e as espécies não compartilham desenho', () => {
+    expect(treeVariant(5, 9, 'pine')).toBe(treeVariant(5, 9, 'pine'));
+    const used = (kind: TreeKind) => [...new Set(Array.from({ length: MAP_SIZE }, (_, x) => treeVariant(x, 0, kind)))].sort();
+    expect(used('pine')).toEqual([1, 3]);
+    expect(used('palm')).toEqual([5, 6]);
+    expect(used('other')).toEqual([0, 2, 4]);
+    expect(used('pine').length + used('palm').length + used('other').length).toBe(TREE_VARIANTS);
   });
 
-  it('não alinha o mesmo tipo em fila: a mata não pode parecer plantação', () => {
+  it.each([['pine', 2], ['palm', 2], ['other', 3]] as const)('não alinha o mesmo desenho em fila (%s)', (kind, count) => {
     for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
       let equal = 0;
-      for (let y = 1; y < 41; y++) for (let x = 0; x < 40; x++) if (treeVariant(x, y) === treeVariant(x + dx, y + dy)) equal++;
-      // Ao acaso, 1 em cada 5 vizinhos coincide (320 de 1600).
-      expect(equal).toBeLessThan(480);
+      for (let y = 1; y < 41; y++) {
+        for (let x = 0; x < 40; x++) if (treeVariant(x, y, kind) === treeVariant(x + dx, y + dy, kind)) equal++;
+      }
+      // Ao acaso, 1 em cada `count` vizinhos coincide. A folga é de 20%.
+      expect(equal).toBeLessThan((1600 / count) * 1.2);
+    }
+  });
+});
+
+describe('onde cada árvore cresce', () => {
+  it('pinheiro só no verde-escuro, e nenhuma árvore no verde-claro', () => {
+    const [dark, light] = [greenAt(1), greenAt(11)];
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const ground = greenAt(distanceToWater(x, y));
+        if (treeKindAt(x, y) === 'pine') expect(ground).toBe(dark);
+        if (terrainAt(x, y) === 'tree') expect(ground).not.toBe(light);
+      }
     }
   });
 });

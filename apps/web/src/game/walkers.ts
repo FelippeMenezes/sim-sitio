@@ -125,6 +125,18 @@ export function walkerAt(route: readonly Point[], elapsed: number, pace = 1): Wa
   return null;
 }
 
+/**
+ * Até quando fica dentro do trabalho quem o jogador levou pela mão, em segundos
+ * desde a 1ª saída de casa. Sem isto, ele sumiria da mão e reapareceria saindo de
+ * casa. Quem ainda descansa espera lá dentro pelo próximo turno.
+ */
+export function insideUntil(elapsed: number): number {
+  if (elapsed < 0) return WORK_SECONDS;
+  const cycle = WORK_SECONDS + REST_SECONDS;
+  const start = Math.floor(elapsed / cycle) * cycle;
+  return elapsed - start < WORK_SECONDS ? start + WORK_SECONDS : start + cycle + WORK_SECONDS;
+}
+
 /** O ponto a `distance` tiles do começo da rota, na faixa da mão de quem vai (1) ou volta (-1). */
 function poseOn(route: readonly Point[], distance: number, direction: 1 | -1): WalkerPose {
   // +0,5 porque o 1º trecho tem só meio tile: distância 0,5 é o centro da 1ª estrada.

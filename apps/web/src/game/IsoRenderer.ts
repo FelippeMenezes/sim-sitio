@@ -6,17 +6,19 @@
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Texture, Ticker } from 'pixi.js';
-import { isInsideMap, terrainAt, tileIndex, type CityState, type Resident, type Tile } from '@sim-sitio/shared';
+import { isInsideMap, terrainAt, tileIndex, treeKindAt, type CityState, type Place, type Resident, type Tile } from '@sim-sitio/shared';
 import { WalkerLayer } from './WalkerLayer';
 import { animationFrame, buildingSprite, ticksPerFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
+import { acceptsWorker, workplaceAt } from './carry';
 import { CityClock } from './cityClock';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
 import { drawRoad } from './roadArt';
 import { ART_FRAME, type SpriteName } from './spriteAtlas';
 import { loadSpriteSheets, type SpriteSheets } from './spriteSheets';
-import { distanceToWater, drawWater, groundColors, treeVariant } from './terrainArt';
+import { drawWater, groundColors, treeVariant } from './terrainArt';
+import { HANGING, WALKER_FRAME, lookOf } from './walkerArt';
 
 // Laterais do mapa. As cores do chão ficam em terrainArt.ts.
 const DIRT_LEFT = 0x8a5a2b;
@@ -27,6 +29,30 @@ const OUTLINE = { width: 1, color: 0x1a1a1a, alpha: 0.6 };
 const CHUNK = 8;
 /** Máximo de moradores desenhados na rua, em máquina boa e em fraca. */
 const MAX_WALKERS = { normal: 300, lowEnd: 100 };
+
+/** Cores do losango de seleção: comum, local que aceita o morador e local que não aceita. */
+const CURSOR = { normal: 0xffe14d, accepts: 0x6dff7a, refuses: 0xff5a4d };
+/** Distância até a pessoa que ainda conta como pegar nela, em pixels da tela. O dedo é menos preciso. */
+const GRAB_REACH = { mouse: 12, touch: 22 };
+/** No toque, o morador fica acima do dedo: embaixo dele, ninguém veria onde vai soltar. */
+const TOUCH_LIFT = 48;
+/** Do pé ao topo da cabeça, em pixels do mapa: a mão segura por cima. */
+const PERSON_HEIGHT = 14;
+/** Levando alguém até a beirada da tela, o mapa anda: faixa (px) e velocidade (px/s). */
+const EDGE = { size: 48, speed: 420 };
+
+/** O morador que está na mão do jogador. */
+interface Carried {
+  resident: Resident;
+  sprite: Sprite;
+  touch: boolean;
+  /** O ponteiro, em pixels da tela. */
+  pointer: { x: number; y: number };
+  /** Quanto a mão já andou: é o que faz as pernas balançarem. */
+  travelled: number;
+  /** Local de trabalho sob a mão, se houver. */
+  target: Place | null;
+}
 
 /** Uma construção animada no mapa: o sprite, seus quadros e onde está. */
 interface AnimatedTile {
@@ -44,6 +70,10 @@ export type TileTapHandler = (x: number, y: number) => void;
 /** Opções do renderizador. */
 interface RendererOptions {
   onTileTap: TileTapHandler;
+  /** Os moradores podem ser pegos agora? */
+  canCarry(): boolean;
+  /** Morador solto num local de trabalho, ou fora de um (null). Resolve com `true` se ele ficou lá. */
+  onResidentDrop(residentId: number, place: Place | null): Promise<boolean>;
   /** Máquina fraca: resolução 1×, sem custo extra de pixels. */
   lowEnd: boolean;
 }
@@ -78,7 +108,8 @@ interface RendererOptions {
  *   world
  *   ├── ground     (blocos de chão com grama e água, cada um um Graphics)
  *   ├── buildings  (um Sprite por construção, árvore ou morador na rua, ordenados pela profundidade)
- *   └── cursor     (o losango amarelo de seleção)
+ *   ├── cursor     (o losango de seleção)
+ *   └── o morador na mão do jogador, se houver
  */
 export class IsoRenderer {
   private app = new Application();
@@ -107,7 +138,11 @@ export class IsoRenderer {
   private camera: CameraController | null = null;
   private size = 0;
   private centered = false;
-  private hovered: { x: number; y: number } | null = null;
+  private hovered: { x: number; y: number; color: number } | null = null;
+  /** Quem o ponteiro pode pegar, desde que desceu até começar a arrastar. */
+  private grabbable: { id: number; touch: boolean } | null = null;
+  private carried: Carried | null = null;
+  private edgePanning = false;
   private frameRequested = false;
   private destroyed = false;
   /** Quantos quadros foram desenhados de fato (para medir em dev). */
@@ -152,11 +187,11 @@ export class IsoRenderer {
     this.sheets = sheets;
     this.walkers = new WalkerLayer(
       this.buildings,
-      sheets.walker,
+      sheets,
       {
-        // "Reduzir movimento": sem relógio, ninguém anda, então ninguém aparece.
-        limit: this.animationFps === 0 ? 0 : slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
+        limit: slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
         coarse: slow,
+        still: this.animationFps === 0, // "reduzir movimento": sem relógio, ninguém anda
       },
     );
 
@@ -174,7 +209,18 @@ export class IsoRenderer {
         this.highlight(tile);
         this.options.onTileTap(tile.x, tile.y);
       },
-      onHover: (screen) => this.highlight(screen && this.pickTile(screen)),
+      onHover: (screen) => {
+        this.highlight(screen && this.pickTile(screen));
+        // A mãozinha avisa que dá para pegar.
+        this.app.canvas.style.cursor = screen && this.residentUnder(screen, false) !== null ? 'grab' : '';
+      },
+      canGrab: (screen, touch) => {
+        const id = this.residentUnder(screen, touch);
+        this.grabbable = id === null ? null : { id, touch };
+        return id !== null;
+      },
+      onCarry: (screen) => this.carry(screen),
+      onRelease: (dropped) => this.releaseCarried(dropped),
     });
 
     this.requestRender();
@@ -263,6 +309,13 @@ export class IsoRenderer {
       }
     }
 
+    // Quem estava na mão pode ter ido embora (casa demolida em outra aba).
+    if (this.carried) {
+      const current = this.residents.find(({ id }) => id === this.carried?.resident.id);
+      if (current) this.carried.resident = current;
+      else this.releaseCarried(false);
+    }
+
     this.walkers?.setResidents(this.residents, this.tiles, this.size);
     this.walkers?.update(this.clock.seconds(performance.now()));
     this.requestRender();
@@ -292,10 +345,11 @@ export class IsoRenderer {
     this.animated.delete(index);
 
     const occupied = this.occupied.has(index);
+    const tree = treeKindAt(x, y);
     const frames = tile
       ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y, occupied))
-      : terrainAt(x, y) === 'tree'
-        ? this.spriteTextures(`tree:${treeVariant(x, y)}`)
+      : tree
+        ? this.spriteTextures(`tree:${treeVariant(x, y, tree)}`)
         : null;
 
     if (frames) {
@@ -430,15 +484,123 @@ export class IsoRenderer {
     return inside ? tile : null;
   }
 
-  /** Desenha o losango amarelo no tile indicado (ou apaga, se null). */
-  private highlight(tile: { x: number; y: number } | null): void {
+  /** O morador sob um ponto da tela, se a ferramenta atual permite pegá-lo. */
+  private residentUnder(screen: { x: number; y: number }, touch: boolean): number | null {
+    if (!this.walkers || !this.options.canCarry()) return null;
+    const reach = (touch ? GRAB_REACH.touch : GRAB_REACH.mouse) / this.world.scale.x;
+    // Com o mapa ampliado, a pessoa é maior que a folga: vale o corpo todo.
+    return this.walkers.residentAt(this.world.toLocal(screen), Math.max(reach, PERSON_HEIGHT / 2 + 1));
+  }
+
+  /** Leva o morador pela mão até `pointer` (tela). Na 1ª chamada, tira-o do chão. */
+  private carry(pointer: { x: number; y: number }): void {
+    if (!this.carried) {
+      const resident = this.residents.find(({ id }) => id === this.grabbable?.id);
+      if (!resident || !this.grabbable) return;
+      const sprite = new Sprite();
+      this.world.addChild(sprite);
+      this.carried = { resident, sprite, touch: this.grabbable.touch, pointer, travelled: 0, target: null };
+      this.walkers?.hold(resident.id);
+      this.app.canvas.style.cursor = 'grabbing';
+    }
+    this.carried.travelled += Math.abs(pointer.x - this.carried.pointer.x) + Math.abs(pointer.y - this.carried.pointer.y);
+    this.carried.pointer = pointer;
+    this.updateCarried();
+    this.panAtEdge();
+  }
+
+  /** Redesenha quem está na mão e pinta o local de trabalho embaixo dele. */
+  private updateCarried(): void {
+    if (!this.carried) return;
+    const { resident, sprite, touch, pointer, travelled } = this.carried;
+    const hand = this.world.toLocal({ x: pointer.x, y: pointer.y - (touch ? TOUCH_LIFT : 0) });
+
+    const kick = HANGING[Math.floor(travelled / 24) % HANGING.length]!;
+    sprite.texture = this.sheets?.pose(lookOf(resident.id), resident.job ?? 'none', kick) ?? sprite.texture;
+    // Com o mapa afastado, a pessoa não encolhe junto: continua visível na mão.
+    const scale = Math.max(1, 1 / this.world.scale.x);
+    sprite.scale.set(scale);
+    sprite.position.set(hand.x + WALKER_FRAME.x * scale, hand.y + (WALKER_FRAME.y + PERSON_HEIGHT) * scale);
+
+    const target = workplaceAt(this.tiles, this.size, hand);
+    const changed = target?.x !== this.carried.target?.x || target?.y !== this.carried.target?.y;
+    this.carried.target = target;
+    if (!target) this.highlight(null);
+    else if (changed) {
+      const accepts = acceptsWorker(resident, target, this.residents, this.tiles, this.size);
+      this.highlight(target, accepts ? CURSOR.accepts : CURSOR.refuses);
+    }
+    this.requestRender();
+  }
+
+  /**
+   * Com alguém na mão e o ponteiro na beirada da tela, o mapa anda para aquele
+   * lado: é como se chega a um trabalho que está fora da tela. É a única
+   * sequência de quadros do front, e para sozinha ao sair da beirada ou soltar.
+   */
+  private panAtEdge(): void {
+    if (this.edgePanning) return;
+    this.edgePanning = true;
+    let before = performance.now();
+    const step = (now: number) => {
+      const { width, height } = this.app.screen;
+      const push = (at: number, end: number) => (at < EDGE.size ? 1 : at > end - EDGE.size ? -1 : 0);
+      const dx = this.carried ? push(this.carried.pointer.x, width) : 0;
+      const dy = this.carried ? push(this.carried.pointer.y, height) : 0;
+      if (this.destroyed || (dx === 0 && dy === 0)) {
+        this.edgePanning = false;
+        return;
+      }
+      const distance = (EDGE.speed * Math.min(100, Math.max(0, now - before))) / 1000;
+      before = now;
+      this.world.x += dx * distance;
+      this.world.y += dy * distance;
+      // O meio da tela não sai do mapa: senão, uma mão esquecida o levaria embora.
+      if (!this.pickTile({ x: width / 2, y: height / 2 })) {
+        this.world.x -= dx * distance;
+        this.world.y -= dy * distance;
+        this.edgePanning = false;
+        return;
+      }
+      this.updateCarried();
+      requestAnimationFrame(step);
+    };
+    step(before);
+  }
+
+  /** Solta quem está na mão. `dropped` = o jogador soltou de propósito, então vale como entrega. */
+  private releaseCarried(dropped: boolean): void {
+    this.grabbable = null;
+    if (!this.carried) return;
+    const { resident, sprite, target } = this.carried;
+    this.carried = null;
+    sprite.destroy();
+    this.highlight(null);
+    this.app.canvas.style.cursor = '';
+
+    /** Devolve o morador ao mapa: dentro do trabalho, se foi aceito, ou onde estava. */
+    const finish = (accepted: boolean) => {
+      if (this.destroyed || this.carried) return;
+      const now = this.clock.seconds(performance.now());
+      if (accepted) this.walkers?.deliver(resident.id, now);
+      this.walkers?.hold(null);
+      this.walkers?.update(now);
+      this.requestRender();
+    };
+    if (!dropped) return finish(false);
+    // Até a resposta do servidor ele continua escondido, para não piscar em casa.
+    void this.options.onResidentDrop(resident.id, target).then(finish);
+  }
+
+  /** Desenha o losango de seleção no tile indicado (ou apaga, se null). */
+  private highlight(tile: { x: number; y: number } | null, color = CURSOR.normal): void {
     // O mouse gera dezenas de eventos por segundo. Só redesenha se mudou de tile.
-    if (tile?.x === this.hovered?.x && tile?.y === this.hovered?.y) return;
-    this.hovered = tile;
+    if (tile?.x === this.hovered?.x && tile?.y === this.hovered?.y && (!tile || color === this.hovered?.color)) return;
+    this.hovered = tile && { x: tile.x, y: tile.y, color };
     this.cursor.clear();
     if (tile) {
       const top = tileToScreen(tile.x, tile.y);
-      this.cursor.poly(diamond(top.x, top.y + TILE_H / 2)).stroke({ width: 2, color: 0xffe14d });
+      this.cursor.poly(diamond(top.x, top.y + TILE_H / 2)).stroke({ width: 2, color });
     }
     this.requestRender();
   }
@@ -474,7 +636,7 @@ export class IsoRenderer {
               continue;
             }
             const top = tileToScreen(x, y);
-            const { tones, edge } = groundColors(distanceToWater(x, y));
+            const { tones, edge } = groundColors(x, y);
             chunk
               .poly(diamond(top.x, top.y + TILE_H / 2))
               .fill(tones[(x + y) % 2]!)
