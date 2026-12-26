@@ -15,7 +15,7 @@ describe('cheatAt', () => {
     expect(cheatAt(1, 1)).toBe('gold');
     expect(cheatAt(43, 0)).toBe('wood');
     expect(cheatAt(45, 46)).toBe('food');
-    expect(cheatAt(1, 47)).toBe('resident');
+    expect(cheatAt(1, 46)).toBe('resident');
   });
 
   it('fora do mapa não há nada, mesmo que o índice coincida', () => {
