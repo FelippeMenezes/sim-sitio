@@ -79,20 +79,44 @@ export function routeFrom(
 
 /** Uma pessoa visível na rua. */
 export interface WalkerPose extends Point {
-  /** Anda para o alto da tela (vemos as costas)? */
-  away: boolean;
+  /** Para onde anda: 0 = +x, 1 = +y, 2 = -x, 3 = -y (na tela, em sentido horário). */
+  direction: number;
+  /** Voltando do trabalho? */
+  returning: boolean;
+  /** Tiles andados desde a porta. É o que move as pernas (veja stepAt). */
+  walked: number;
+}
+
+/**
+ * Passadas completas (2 passos) por tile. Um tile tem 32 pixels de largura na
+ * tela e cada passada cobre 8, então o pé pisa e fica: não patina.
+ */
+const STRIDES_PER_TILE = 4;
+
+/**
+ * Quadro da passada (0 a 3) depois de andar `walked` tiles. Vem da DISTÂNCIA, e
+ * não do relógio: quem anda mais rápido mexe as pernas mais rápido.
+ *
+ * `coarse` é para máquina fraca, com metade dos quadros por segundo: usa só as
+ * duas poses de perna aberta (0 e 2). Com as quatro, o desenho pularia poses e
+ * a pessoa pareceria tropeçar.
+ */
+export function stepAt(walked: number, coarse: boolean): number {
+  const phase = (walked * STRIDES_PER_TILE) % 1;
+  return coarse ? Math.floor(phase * 2) * 2 : Math.floor(phase * 4);
 }
 
 /**
  * Onde está uma pessoa `elapsed` segundos depois de sair de casa pela 1ª vez:
  * indo, voltando ou null (dentro de casa ou do trabalho). O turno é o mesmo do
- * servidor: sai de casa no segundo 0 e do trabalho aos 10 minutos.
+ * servidor: sai de casa no segundo 0 e do trabalho aos 10 minutos. `pace` é o
+ * jeito de cada um: 1 é o passo normal, 1.1 é 10% mais apressado.
  */
-export function walkerAt(route: readonly Point[], elapsed: number): WalkerPose | null {
+export function walkerAt(route: readonly Point[], elapsed: number, pace = 1): WalkerPose | null {
   if (elapsed < 0) return null;
   // Os trechos das pontas têm meio tile; os do meio, um tile.
   const length = route.length - 2;
-  const walk = Math.min(length / SPEED, MAX_WALK_SECONDS);
+  const walk = Math.min(length / (SPEED * pace), MAX_WALK_SECONDS);
   const t = elapsed % (WORK_SECONDS + REST_SECONDS);
 
   if (t < walk) return poseOn(route, (t / walk) * length, 1);
@@ -111,10 +135,14 @@ function poseOn(route: readonly Point[], distance: number, direction: 1 | -1): W
   const a = route[segment]!;
   const b = route[segment + 1]!;
   const lane = LANE * direction;
+  const dx = (b.x - a.x) * direction;
+  const dy = (b.y - a.y) * direction;
   return {
     x: a.x + (b.x - a.x) * k + lane,
     y: a.y + (b.y - a.y) * k - lane,
-    away: (b.x - a.x + b.y - a.y) * direction < 0,
+    direction: dx > 0 ? 0 : dy > 0 ? 1 : dx < 0 ? 2 : 3,
+    returning: direction < 0,
+    walked: direction > 0 ? distance : route.length - 2 - distance,
   };
 }
 

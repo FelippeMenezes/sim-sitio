@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Tile } from '@sim-sitio/shared';
-import { roadsTo, routeFrom, spread, walkerAt, type Point } from './walkers';
+import { roadsTo, routeFrom, spread, stepAt, walkerAt, type Point } from './walkers';
 
 const LETTERS: Record<string, Tile> = { r: 'road', h: 'house', f: 'farm', m: 'lumberMill' };
 
@@ -61,9 +61,28 @@ describe('walkerAt', () => {
     }
   });
 
-  it('mostra as costas só quando sobe na tela', () => {
-    expect(walkerAt(path, 1)!.away).toBe(false);
-    expect(walkerAt(path, 601)!.away).toBe(true);
+  it('olha para onde anda, nas 4 direções', () => {
+    expect(walkerAt(path, 1)).toMatchObject({ direction: 0, returning: false });
+    expect(walkerAt(path, 601)).toMatchObject({ direction: 2, returning: true });
+    const down = route(['h..', 'r..', 'f..'], { x: 0, y: 0 }, { x: 0, y: 2 })!;
+    expect(walkerAt(down, 1)!.direction).toBe(1);
+    expect(walkerAt(down, 601)!.direction).toBe(3);
+  });
+
+  it('vira na curva', () => {
+    const corner = route(['hr.', '.r.', '.f.'], { x: 0, y: 0 }, { x: 1, y: 2 })!;
+    expect(walkerAt(corner, 0.5)!.direction).toBe(0);
+    expect(walkerAt(corner, 2)!.direction).toBe(1);
+  });
+
+  it('conta os tiles andados desde a porta, na ida e na volta', () => {
+    expect(walkerAt(path, 5)!.walked).toBeCloseTo(2);
+    expect(walkerAt(path, 605)!.walked).toBeCloseTo(2);
+  });
+
+  it('quem tem pressa chega antes', () => {
+    expect(walkerAt(path, 7, 1.1)).toBeNull();
+    expect(walkerAt(path, 7)).not.toBeNull();
   });
 
   it('funciona com uma estrada só entre a casa e o trabalho', () => {
@@ -75,6 +94,16 @@ describe('walkerAt', () => {
     const far = Array.from({ length: 202 }, (_, x) => ({ x, y: 0 }));
     expect(walkerAt(far, 600 + 100)).not.toBeNull();
     expect(walkerAt(far, 600 + 119)).toBeNull();
+  });
+});
+
+describe('stepAt', () => {
+  it('percorre os 4 quadros a cada passada e recomeça', () => {
+    expect([0, 0.07, 0.13, 0.19, 0.25].map((walked) => stepAt(walked, false))).toEqual([0, 1, 2, 3, 0]);
+  });
+
+  it('na máquina fraca alterna só entre as duas pernas', () => {
+    expect([0, 0.07, 0.13, 0.19, 0.25].map((walked) => stepAt(walked, true))).toEqual([0, 0, 2, 2, 0]);
   });
 });
 

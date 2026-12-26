@@ -35,6 +35,12 @@ export interface AssignJobPayload {
   job: JobType;
 }
 
+/** Aviso de que o jogador tocou na árvore do tile (x, y). */
+export interface TouchTreePayload {
+  x: number;
+  y: number;
+}
+
 // --- Respostas -------------------------------------------------------------
 
 /** Resposta (ack) a um comando: sucesso ou mensagem de erro para o jogador. */
@@ -63,6 +69,7 @@ export interface ClientToServerEvents {
   'city:build': (payload: BuildPayload, ack: (res: CommandResult) => void) => void;
   'city:demolish': (payload: DemolishPayload, ack: (res: CommandResult) => void) => void;
   'city:assignJob': (payload: AssignJobPayload, ack: (res: CommandResult) => void) => void;
+  'city:touchTree': (payload: TouchTreePayload, ack: (res: CommandResult) => void) => void;
 }
 
 /** Eventos que o servidor envia ao navegador. */

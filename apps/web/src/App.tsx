@@ -2,7 +2,7 @@
 // os avisos de erro. Guarda a ferramenta escolhida e envia os comandos.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { JobType } from '@sim-sitio/shared';
+import { cheatAt, type JobType } from '@sim-sitio/shared';
 import { GameCanvas } from './GameCanvas';
 import { gameClient } from './net/gameClient';
 import { Hud } from './ui/Hud';
@@ -30,7 +30,13 @@ export function App() {
   /** Tile tocado: envia ao servidor o comando da ferramenta escolhida. */
   const handleTileTap = useCallback(
     async (x: number, y: number) => {
-      if (tool === 'inspect') return;
+      if (tool === 'inspect') {
+        // Só as árvores especiais viram pedido: tocar no resto não gasta rede.
+        if (!cheatAt(x, y)) return;
+        const touched = await gameClient.touchTree(x, y);
+        if (!touched.ok) showToast(touched.error);
+        return;
+      }
       const result =
         tool === 'demolish' ? await gameClient.demolish(x, y) : await gameClient.build(x, y, tool);
       if (!result.ok) showToast(result.error);
