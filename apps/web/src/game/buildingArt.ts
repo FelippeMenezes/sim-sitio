@@ -18,7 +18,7 @@ import { FARM_FRAMES, drawFarm } from './farmArt';
 import { SMOKE_FRAMES, drawHouse } from './houseArt';
 import { TILE_H, TILE_W } from './iso';
 import { MILL_FRAMES, drawLumberMill } from './lumberMillArt';
-import { ROAD_FRAMES, ROAD_SIDES, drawRoad, roadConnections, type Point } from './roadArt';
+import { ROAD_SIDES, drawRoad, type Point } from './roadArt';
 
 /**
  * Retângulo comum a todas as texturas, relativo ao CENTRO do losango do tile.
@@ -51,7 +51,7 @@ export const OCCUPIED = 1;
 
 /** A arte de cada construção. */
 export const BUILDING_ART: Record<BuildingType, BuildingArt> = {
-  road: { frames: (variant) => (roadConnections(variant) === 0 ? 1 : ROAD_FRAMES), draw: drawRoad },
+  road: { frames: () => 1, draw: (g, _frame, variant) => drawRoad(g, variant) },
   // Sem ninguém, 1 quadro só: construção vazia não gasta processador.
   // A fumaça é lenta porque a casa é o que mais se repete no mapa.
   house: {
