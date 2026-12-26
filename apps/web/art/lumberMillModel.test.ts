@@ -2,7 +2,7 @@
 // emenda sem pulo.
 
 import { describe, expect, it } from 'vitest';
-import { MILL_FRAMES, woodOnBench } from './lumberMillArt';
+import { MILL_FRAMES, woodOnBench } from './lumberMillModel.ts';
 
 const frames = Array.from({ length: MILL_FRAMES }, (_, frame) => woodOnBench(frame));
 
@@ -10,8 +10,8 @@ describe('woodOnBench', () => {
   it('antes da serra é tora, depois é tábua, e nada sai da bancada', () => {
     for (const { from, to, sawn } of frames.flat()) {
       expect(from).toBeLessThan(to);
-      expect(from).toBeGreaterThanOrEqual(sawn ? 0 : -0.46);
-      expect(to).toBeLessThanOrEqual(sawn ? 0.46 : 0);
+      expect(from).toBeGreaterThanOrEqual(sawn ? 0 : -0.45);
+      expect(to).toBeLessThanOrEqual(sawn ? 0.45 : 0);
     }
   });
 
@@ -27,7 +27,7 @@ describe('woodOnBench', () => {
       // Toda madeira do quadro seguinte já estava um passo atrás neste quadro.
       for (const { from, to } of woodOnBench((frame + 1) % MILL_FRAMES)) {
         const middle = (from + to) / 2;
-        if (middle - step > -0.46) expect(covered(frame, middle - step)).toBe(true);
+        if (middle - step > -0.45) expect(covered(frame, middle - step)).toBe(true);
       }
     }
   });

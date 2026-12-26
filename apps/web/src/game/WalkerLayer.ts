@@ -1,5 +1,5 @@
 // Os sprites dos moradores na rua. Junta a conta de "onde cada um está"
-// (walkers.ts) com as texturas (walkerArt.ts) e põe o resultado no mapa.
+// (walkers.ts) com as texturas (spriteSheets.ts) e põe o resultado no mapa.
 
 import { Sprite, type Container, type Texture } from 'pixi.js';
 import { TICK_MS, type JobType, type Resident, type Tile } from '@sim-sitio/shared';
@@ -7,8 +7,8 @@ import { TILE_H, tileToScreen } from './iso';
 import { WALKER_FRAME, cellIndex, lookOf } from './walkerArt';
 import { roadsTo, routeFrom, spread, stepAt, walkerAt, type Point } from './walkers';
 
-/** Fornece a folha de recortes de uma aparência e função. O IsoRenderer desenha uma vez e guarda. */
-type WalkerSheets = (look: number, job: JobType) => Texture[];
+/** Fornece a folha de recortes de uma aparência e função. Veja spriteSheets.ts. */
+type WalkerSheets = (look: number, job: JobType) => readonly Texture[];
 
 interface WalkerOptions {
   /** Máximo de pessoas desenhadas. O resto da vila existe, mas não aparece. */
@@ -21,7 +21,7 @@ interface Walker {
   sprite: Sprite;
   route: Point[];
   /** Os recortes desta pessoa, na ordem de `cellIndex`. */
-  sheet: Texture[];
+  sheet: readonly Texture[];
   /** Passo mais lento ou mais apressado, fixo por pessoa. */
   pace: number;
   /** Segundo da cidade em que sai de casa pela 1ª vez. */

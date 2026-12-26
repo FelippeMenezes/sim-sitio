@@ -6,23 +6,17 @@
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Texture, Ticker } from 'pixi.js';
-import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type JobType, type Resident, type Tile } from '@sim-sitio/shared';
+import { isInsideMap, terrainAt, tileIndex, type CityState, type Resident, type Tile } from '@sim-sitio/shared';
 import { WalkerLayer } from './WalkerLayer';
-import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
+import { animationFrame, buildingSprite, ticksPerFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
 import { CityClock } from './cityClock';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
-import {
-  TREE_FRAMES,
-  distanceToWater,
-  drawTree,
-  drawWater,
-  groundColors,
-  treeTicksPerFrame,
-  treeVariant,
-} from './terrainArt';
-import { WALKER_CELLS, WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
+import { drawRoad } from './roadArt';
+import { ART_FRAME, type SpriteName } from './spriteAtlas';
+import { loadSpriteSheets, type SpriteSheets } from './spriteSheets';
+import { distanceToWater, drawWater, groundColors, treeVariant } from './terrainArt';
 
 // Laterais do mapa. As cores do chão ficam em terrainArt.ts.
 const DIRT_LEFT = 0x8a5a2b;
@@ -34,11 +28,11 @@ const CHUNK = 8;
 /** Máximo de moradores desenhados na rua, em máquina boa e em fraca. */
 const MAX_WALKERS = { normal: 300, lowEnd: 100 };
 
-/** Uma construção ou árvore animada no mapa: o sprite, seus quadros e onde está. */
+/** Uma construção animada no mapa: o sprite, seus quadros e onde está. */
 interface AnimatedTile {
   sprite: Sprite;
-  frames: Texture[];
-  /** Passos do relógio que cada quadro dura: 1 é o mais rápido; casa e árvore usam mais. */
+  frames: readonly Texture[];
+  /** Passos do relógio que cada quadro dura: 1 é o mais rápido; a casa usa mais. */
   ticksPerFrame: number;
   x: number;
   y: number;
@@ -73,11 +67,10 @@ interface RendererOptions {
  *    por software (o caso "failIfMajorPerformanceCaveat"), o PixiJS desenha
  *    com Canvas 2D, que nesse caso é mais rápido.
  *
- * 4. Animação barata. Cada construção é um Sprite com texturas geradas UMA
- *    vez por tipo (veja buildingArt.ts). Um relógio único (8 quadros/s, 4 em
+ * 4. Animação barata. Cada construção é um Sprite cujos quadros são
+ *    recortes de uma folha pronta (veja spriteSheets.ts). Um relógio único (8 quadros/s, 4 em
  *    máquina fraca) troca a textura só das construções visíveis e pede um
- *    desenho. As árvores trocam só 2 vezes por segundo e, quando só há elas na
- *    tela, o relógio desacelera para esse ritmo. Sem nada animado na tela, o relógio não é reagendado e
+ *    desenho. As árvores são paradas. Sem nada animado na tela, o relógio não é reagendado e
  *    o jogo volta a ficar parado. Com a aba escondida, o navegador não roda
  *    o requestAnimationFrame e a corrente também para.
  *
@@ -102,15 +95,11 @@ export class IsoRenderer {
   private occupied = new Set<number>();
   private walkers: WalkerLayer | null = null;
   private clock = new CityClock();
-  /**
-   * Texturas prontas de cada tipo + variante ("road:5", "farm:0"), criadas na
-   * 1ª vez que aparecem. A estrada tem até 16 variantes, mas só as usadas são
-   * geradas.
-   */
-  private textures = new Map<string, Texture[]>();
-  /** Folhas dos moradores: uma imagem só por aparência + função, e os 32 recortes dela. */
-  private walkerSheets = new Map<string, { image: Texture; cells: Texture[] }>();
-  /** Só o que tem mais de 1 quadro (construções e árvores): o relógio percorre só isto. */
+  /** As imagens prontas de construções, árvores e moradores. */
+  private sheets: SpriteSheets | null = null;
+  /** Texturas da estrada por variante. São até 16, mas só as usadas são geradas. */
+  private roads = new Map<number, Texture[]>();
+  /** Só o que tem mais de 1 quadro: o relógio percorre só isto. */
   private animated = new Map<number, AnimatedTile>();
   private animationFps = 0;
   private animationTick = 0;
@@ -157,12 +146,13 @@ export class IsoRenderer {
     Ticker.system.autoStart = false; // não religar ao receber novo listener
     Ticker.system.stop();
     host.appendChild(this.app.canvas);
-    this.animationFps = mapAnimationFps(this.options.lowEnd || this.app.renderer.name === 'canvas');
-
     const slow = this.options.lowEnd || this.app.renderer.name === 'canvas';
+    this.animationFps = mapAnimationFps(slow);
+    const sheets = await loadSpriteSheets(slow);
+    this.sheets = sheets;
     this.walkers = new WalkerLayer(
       this.buildings,
-      (look, job) => this.walkerSheet(look, job),
+      sheets.walker,
       {
         // "Reduzir movimento": sem relógio, ninguém anda, então ninguém aparece.
         limit: this.animationFps === 0 ? 0 : slow ? MAX_WALKERS.lowEnd : MAX_WALKERS.normal,
@@ -198,13 +188,9 @@ export class IsoRenderer {
     this.app.destroy({ removeView: true }, { children: true });
     // As texturas são compartilhadas entre sprites, então não saem junto com
     // eles: liberamos a memória de vídeo aqui.
-    this.textures.forEach((frames) => frames.forEach((texture) => texture.destroy(true)));
-    this.textures.clear();
-    this.walkerSheets.forEach(({ image, cells }) => {
-      cells.forEach((cell) => cell.destroy()); // só o recorte: a imagem é de todos
-      image.destroy(true);
-    });
-    this.walkerSheets.clear();
+    this.roads.forEach((frames) => frames.forEach((texture) => texture.destroy(true)));
+    this.roads.clear();
+    this.sheets?.destroy();
   }
 
   /** Redesenha a cidade inteira: na entrada e a cada reconexão. */
@@ -309,106 +295,59 @@ export class IsoRenderer {
     const frames = tile
       ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y, occupied))
       : terrainAt(x, y) === 'tree'
-        ? this.treeTextures(treeVariant(x, y))
+        ? this.spriteTextures(`tree:${treeVariant(x, y)}`)
         : null;
 
     if (frames) {
-      const ticksPerFrame = tile ? (BUILDING_ART[tile].ticksPerFrame ?? 1) : treeTicksPerFrame(this.animationFps);
-      const sprite = new Sprite(this.currentTexture({ frames, ticksPerFrame, x, y }));
+      const pace = tile ? ticksPerFrame(tile) : 1;
+      const sprite = new Sprite(this.currentTexture({ frames, ticksPerFrame: pace, x, y }));
       const top = tileToScreen(x, y);
       sprite.position.set(top.x + ART_FRAME.x, top.y + TILE_H / 2 + ART_FRAME.y);
       sprite.zIndex = x + y; // quem está mais "para baixo" na tela fica por cima
       sprite.cullable = true;
       this.buildings.addChild(sprite);
       this.sprites.set(index, sprite);
-      if (frames.length > 1) this.animated.set(index, { sprite, frames, ticksPerFrame, x, y });
+      if (frames.length > 1) this.animated.set(index, { sprite, frames, ticksPerFrame: pace, x, y });
     }
     this.requestRender();
   }
 
-  /** A textura que uma construção ou árvore mostra no passo atual do relógio. */
+  /** A textura que uma construção mostra no passo atual do relógio. */
   private currentTexture({ frames, ticksPerFrame, x, y }: Omit<AnimatedTile, 'sprite'>): Texture | undefined {
     const step = Math.floor(this.animationTick / ticksPerFrame);
     return frames[animationFrame(step, x, y, frames.length)];
   }
 
   /** Os quadros de uma construção nesta variante. */
-  private texturesFor(type: BuildingType, variant: number): Texture[] {
-    const art = BUILDING_ART[type];
-    return this.cachedTextures(`${type}:${variant}`, art.frames(variant), (g, frame) => art.draw(g, frame, variant));
+  private texturesFor(type: Exclude<Tile, null>, variant: number): readonly Texture[] {
+    return type === 'road' ? this.roadTextures(variant) : this.spriteTextures(buildingSprite(type, variant));
+  }
+
+  /** Os quadros de uma construção ou árvore da folha de sprites. */
+  private spriteTextures(name: SpriteName): readonly Texture[] {
+    return this.sheets?.building(name) ?? [];
   }
 
   /**
-   * Os 32 recortes de um morador (4 direções × ida e volta × 4 passos). Ficam
-   * todos numa imagem só, a "folha de sprites" dos jogos dos anos 90: a placa de
-   * vídeo desenha a multidão sem ficar trocando de imagem.
+   * A textura de uma estrada, desenhada na 1ª vez que a variante aparece e depois
+   * guardada. Desenhar formas (Graphics) custa caro; copiar uma textura pronta é
+   * barato, e sprites com a mesma textura são desenhados juntos pelo WebGL.
    */
-  private walkerSheet(look: number, job: JobType): Texture[] {
-    const key = `${look}:${job}`;
-    const cached = this.walkerSheets.get(key);
-    if (cached) return cached.cells;
-
-    const { x, y, width, height } = WALKER_FRAME;
-    const columns = WALKER_STEPS * 2;
-    const corners = WALKER_CELLS.map((_, i) => ({ x: (i % columns) * width, y: Math.floor(i / columns) * height }));
-    const page = new Container();
-    WALKER_CELLS.forEach((cell, i) => {
-      const g = new Graphics();
-      drawWalker(g, cell, look, job);
-      g.position.set(corners[i]!.x - x, corners[i]!.y - y);
-      page.addChild(g);
-    });
-    const image = this.app.renderer.generateTexture({
-      target: page,
-      frame: new Rectangle(0, 0, columns * width, (WALKER_CELLS.length / columns) * height),
+  private roadTextures(variant: number): Texture[] {
+    const cached = this.roads.get(variant);
+    if (cached) return cached;
+    const g = new Graphics();
+    drawRoad(g, variant);
+    const texture = this.app.renderer.generateTexture({
+      target: g,
+      frame: new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height),
       resolution: this.app.renderer.resolution,
       antialias: false,
       textureSourceOptions: { scaleMode: 'nearest' },
     });
-    page.destroy({ children: true });
-    const cells = corners.map(
-      (corner) => new Texture({ source: image.source, frame: new Rectangle(corner.x, corner.y, width, height) }),
-    );
-    this.walkerSheets.set(key, { image, cells });
-    return cells;
-  }
-
-  /** Os quadros de uma árvore balançando ao vento. */
-  private treeTextures(variant: number): Texture[] {
-    return this.cachedTextures(`tree:${variant}`, TREE_FRAMES, (g, frame) => drawTree(g, frame, variant));
-  }
-
-  /**
-   * Gera os quadros na 1ª vez que `key` aparece e depois devolve os guardados.
-   * Desenhar formas (Graphics) custa caro; copiar uma textura pronta é barato,
-   * e sprites com a mesma textura são desenhados juntos pelo WebGL.
-   */
-  private cachedTextures(
-    key: string,
-    count: number,
-    draw: (g: Graphics, frame: number) => void,
-  ): Texture[] {
-    const cached = this.textures.get(key);
-    if (cached) return cached;
-    const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
-    const frames: Texture[] = [];
-    for (let i = 0; i < count; i++) {
-      const g = new Graphics();
-      draw(g, i);
-      frames.push(
-        this.app.renderer.generateTexture({
-          target: g,
-          frame,
-          resolution: this.app.renderer.resolution,
-          antialias: false,
-          // Ao dar zoom, os pixels ficam "quadrados" (pixel art), sem borrar.
-          textureSourceOptions: { scaleMode: 'nearest' },
-        }),
-      );
-      g.destroy();
-    }
-    this.textures.set(key, frames);
-    return frames;
+    g.destroy();
+    this.roads.set(variant, [texture]);
+    return [texture];
   }
 
   /**

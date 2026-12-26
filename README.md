@@ -34,6 +34,7 @@ npm run build -w @sim-sitio/web && npm run preview -w @sim-sitio/web
                      # build de produção em http://localhost:4173, com CSP ativa
 npm test             # testes (vitest)
 npm run typecheck    # confere os tipos dos 3 pacotes
+npm run art          # refaz as imagens do mapa (só depois de mexer em apps/web/art)
 npm run db:down      # para o Postgres
 ```
 
@@ -77,7 +78,7 @@ Tudo nos planos grátis:
 - É constante do jogo: não vai para o banco nem para a rede.
 - Não se constrói na água. Construir sobre uma árvore a remove, e ela volta se a construção for demolida.
 - A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 10 e verde-claro depois disso. É só visual.
-- As árvores balançam com um vento leve, cada tipo do seu jeito. A água é parada, para não gastar processador.
+- As árvores e a água são paradas, para não gastar processador.
 
 **Rede econômica.**
 - Estado completo só ao entrar ou reconectar.
@@ -90,7 +91,7 @@ Tudo nos planos grátis:
 - Reconexão automática, inclusive quando o servidor reinicia.
 
 **Interface.**
-- O mapa mantém o visual retrô (pixel art isométrico).
+- As construções, as árvores e os moradores são modelos 3D fotografados, no estilo dos jogos dos anos 2000. O chão e a estrada são desenhos simples.
 - Os painéis HTML (HUD, dock de ferramentas, avisos) usam visual moderno: painéis escuros translúcidos, ícones SVG próprios e fonte do sistema.
 - Acessibilidade:
   - contraste de texto ≥ 4.5:1;
@@ -102,9 +103,9 @@ Tudo nos planos grátis:
 
 **Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
-- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Casa, fazenda e serraria têm dois estados: vazias, ficam paradas; ocupadas, soltam fumaça, têm trigo ao vento e serram toras. A estrada é parada.
-- Moradores na rua: cada um vai de casa ao trabalho e volta pela rota mais curta de estrada. A rota só é refeita quando o mapa ou os moradores mudam, e a posição sai de uma conta com o relógio da cidade, sem mensagens de rede por pessoa. Cada um anda em 4 direções, com passada de 4 quadros (2 em máquina fraca) que segue a distância andada, e leva a ferramenta na ida e a produção na volta. Os desenhos ficam em folhas de sprites, uma imagem por aparência e função. Aparecem no máximo 300 pessoas (100 em máquina fraca).
-- Construções com volume, luz e sombra: são montadas em 3 dimensões no código (`iso3d.ts`) e guardadas como imagem pronta. Sem motor 3D e sem imagem para baixar.
+- Animações baratas: cada construção é um sprite com quadros prontos. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. Com `prefers-reduced-motion`, nada se mexe. Casa, fazenda e serraria têm dois estados: vazias, ficam paradas; ocupadas, soltam fumaça, têm trigo ao vento e serram toras. A estrada e as árvores são paradas.
+- Moradores na rua: cada um vai de casa ao trabalho e volta pela rota mais curta de estrada. A rota só é refeita quando o mapa ou os moradores mudam, e a posição sai de uma conta com o relógio da cidade, sem mensagens de rede por pessoa. Cada um anda em 4 direções, com passada de 4 quadros (2 em máquina fraca) que segue a distância andada, e leva a ferramenta na ida e a produção na volta. Aparecem no máximo 300 pessoas (100 em máquina fraca).
+- 3D pré-renderizado: os modelos ficam em `apps/web/art`, e `npm run art` os fotografa com sol, sombra e luz do céu (um traçador de raios próprio, sem dependência). O resultado são 2 folhas de sprites em `apps/web/src/assets`, com cerca de 160 KB no total, que vão para o Git. O navegador só cola as fotos: não há motor 3D no jogo. Máquina fraca usa as folhas na metade do tamanho.
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
 - Modo leve automático (2 núcleos ou ≤ 2 GB de RAM, ou sem WebGL): painéis opacos, sem desfoque nem animações, resolução 1×.
