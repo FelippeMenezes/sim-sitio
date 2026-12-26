@@ -2,7 +2,7 @@
 // basta montar um estado, aplicar o comando e conferir o resultado.
 
 import { describe, expect, it } from 'vitest';
-import { MAP_SIZE, STARTING_RESOURCES, type CityState } from '@sim-sitio/shared';
+import { MAP_SIZE, STARTING_RESOURCES, terrainAt, type CityState, type Terrain } from '@sim-sitio/shared';
 import { applyBuild, applyDemolish } from './commands';
 
 /** Monta uma cidade vazia para teste, com campos opcionais sobrescritos. */
@@ -44,6 +44,23 @@ describe('applyBuild', () => {
 
     const second = applyBuild(first.state, { x: 1, y: 1, building: 'house' });
     expect(second).toEqual({ ok: false, error: 'Esse terreno já está ocupado.' });
+  });
+
+  /** O primeiro tile do mapa com o terreno pedido (assim o teste não quebra se o mapa mudar). */
+  function findTerrain(terrain: Terrain): { x: number; y: number } {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) if (terrainAt(x, y) === terrain) return { x, y };
+    }
+    throw new Error(`O mapa não tem ${terrain}`);
+  }
+
+  it('recusa construir na água, sem cobrar nada', () => {
+    const result = applyBuild(newCity(), { ...findTerrain('water'), building: 'road' });
+    expect(result).toEqual({ ok: false, error: 'Não dá para construir na água.' });
+  });
+
+  it('permite construir onde há árvore', () => {
+    expect(applyBuild(newCity(), { ...findTerrain('tree'), building: 'house' }).ok).toBe(true);
   });
 
   it('recusa fora do mapa', () => {
