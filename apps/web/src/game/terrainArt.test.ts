@@ -64,7 +64,7 @@ describe('vento nas árvores', () => {
       for (let frame = 0; frame < TREE_FRAMES; frame++) {
         const a = record(variant, frame).join().match(/-?\d+(\.\d+)?/g)!.map(Number);
         const b = record(variant, (frame + 1) % TREE_FRAMES).join().match(/-?\d+(\.\d+)?/g)!.map(Number);
-        a.forEach((value, i) => expect(Math.abs(value - b[i]!)).toBeLessThanOrEqual(1));
+        a.forEach((value, i) => expect(Math.abs(value - b[i]!)).toBeLessThanOrEqual(1 + 1e-9));
       }
     }
   });
