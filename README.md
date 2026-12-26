@@ -76,6 +76,7 @@ Tudo nos planos grátis:
 - O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras.
 - É constante do jogo: não vai para o banco nem para a rede.
 - Não se constrói na água. Construir sobre uma árvore a remove, e ela volta se a construção for demolida.
+- A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 10 e verde-claro depois disso. É só visual.
 - As árvores balançam com um vento leve, cada tipo do seu jeito. A água é parada, para não gastar processador.
 
 **Rede econômica.**
