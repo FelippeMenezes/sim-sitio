@@ -18,6 +18,7 @@ model City {
   mapSize    Int
   tiles      Json
   resources  Json
+  residents  Json     @default("[]")
   population Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

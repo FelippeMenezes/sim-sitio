@@ -1,8 +1,24 @@
 // Tipos do "estado da cidade": o formato que o servidor simula,
 // salva no banco e envia ao navegador.
 
+import type { Resident } from './residents';
+
 /** Lado do mapa em tiles (48 × 48). */
 export const MAP_SIZE = 48;
+
+/** Intervalo entre dois ticks de simulação, em milissegundos. */
+export const TICK_MS = 2000;
+/** As regras são escritas em minutos. Derivar do TICK_MS mantém o ritmo se ele mudar. */
+export const TICKS_PER_MINUTE = 60_000 / TICK_MS;
+
+/** De quanto em quanto tempo pode chegar um morador, e a comida que precisa haver no estoque. */
+export const ARRIVAL_TICKS = 5 * TICKS_PER_MINUTE;
+export const ARRIVAL_MIN_FOOD = 10;
+
+/** Quanto dura um dia. Hoje, um dia de verdade: 24 horas com a cidade ativa. */
+export const DAY_TICKS = 24 * 60 * TICKS_PER_MINUTE;
+/** Quanta comida cada morador consome por dia. */
+export const FOOD_PER_RESIDENT_PER_DAY = 10;
 
 /** Eras do jogo. O MVP tem só a medieval; as outras entram depois. */
 export const ERAS = ['medieval'] as const;
@@ -36,7 +52,8 @@ export interface CityState {
    */
   tiles: Tile[];
   resources: Resources;
-  population: number;
+  /** Quem mora na cidade. A população é o tamanho desta lista. */
+  residents: Resident[];
 }
 
 /** Converte a coordenada (x, y) na posição do tile dentro do array plano `tiles`. */

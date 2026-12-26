@@ -2,9 +2,11 @@
 // os avisos de erro. Guarda a ferramenta escolhida e envia os comandos.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { JobType } from '@sim-sitio/shared';
 import { GameCanvas } from './GameCanvas';
 import { gameClient } from './net/gameClient';
 import { Hud } from './ui/Hud';
+import { ResidentsPanel } from './ui/ResidentsPanel';
 import { Toolbar, type Tool } from './ui/Toolbar';
 import { AlertIcon } from './ui/icons';
 
@@ -12,6 +14,7 @@ import { AlertIcon } from './ui/icons';
 export function App() {
   const hud = useSyncExternalStore(gameClient.subscribe, gameClient.getSnapshot);
   const [tool, setTool] = useState<Tool>('inspect');
+  const [panelOpen, setPanelOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -35,11 +38,26 @@ export function App() {
     [tool, showToast],
   );
 
+  const togglePanel = useCallback(() => setPanelOpen((open) => !open), []);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
+
+  /** Função escolhida no painel: envia ao servidor e mostra o erro, se houver. */
+  const handleAssign = useCallback(
+    async (residentId: number, job: JobType) => {
+      const result = await gameClient.assignJob(residentId, job);
+      if (!result.ok) showToast(result.error);
+    },
+    [showToast],
+  );
+
   return (
     <div className="app">
       <GameCanvas onTileTap={handleTileTap} />
       <div className="ui-layer">
-        <Hud hud={hud} />
+        <Hud hud={hud} panelOpen={panelOpen} onTogglePanel={togglePanel} />
+        {panelOpen && (
+          <ResidentsPanel residents={hud.residents} tick={hud.tick} onAssign={handleAssign} onClose={closePanel} />
+        )}
         <Toolbar tool={tool} onSelect={setTool} resources={hud.resources} />
       </div>
 

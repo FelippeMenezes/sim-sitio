@@ -16,8 +16,16 @@ const numberFormat = new Intl.NumberFormat('pt-BR');
 /** Quanto tempo o balão fica aberto depois de um toque. */
 const TIP_DURATION_MS = 2500;
 
-/** Barra superior: nome da cidade, conexão e recursos. */
-export function Hud({ hud }: { hud: HudSnapshot }) {
+interface Props {
+  hud: HudSnapshot;
+  /** O painel de moradores está aberto? */
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+}
+
+/** Barra superior: nome da cidade, conexão, recursos e o botão dos moradores. */
+export function Hud({ hud, panelOpen, onTogglePanel }: Props) {
+  const withoutJob = hud.residents.filter((r) => !r.job).length;
   // Qual balão está aberto (pelo rótulo do recurso). Um de cada vez.
   const [openTip, setOpenTip] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -65,7 +73,28 @@ export function Hud({ hud }: { hud: HudSnapshot }) {
           <Resource icon={<CoinIcon />} label="Ouro" value={hud.resources.gold} tone="gold" {...tipProps('Ouro')} />
           <Resource icon={<WheatIcon />} label="Comida" value={hud.resources.food} tone="food" {...tipProps('Comida')} />
           <Resource icon={<LogIcon />} label="Madeira" value={hud.resources.wood} tone="wood" {...tipProps('Madeira')} />
-          <Resource icon={<PeopleIcon />} label="População" value={hud.population} tone="people" {...tipProps('População')} />
+          {/* Este abre o painel em vez do balão. O número laranja é quem está sem função. */}
+          <li className="resource tone-people">
+            <button
+              type="button"
+              className="resource-btn people-btn"
+              aria-expanded={panelOpen}
+              aria-label={`População: ${hud.residents.length}. ${withoutJob} sem função. Abrir moradores`}
+              onClick={onTogglePanel}
+            >
+              <span className="resource-icon" aria-hidden="true">
+                <PeopleIcon />
+              </span>
+              <span className="resource-value" aria-hidden="true">
+                {numberFormat.format(hud.residents.length)}
+              </span>
+              {withoutJob > 0 && (
+                <span className="people-badge" aria-hidden="true">
+                  {withoutJob}
+                </span>
+              )}
+            </button>
+          </li>
           <Resource icon={<ClockIcon />} label="Tick" value={hud.tick} tone="muted" {...tipProps('Tick')} />
         </ul>
       )}

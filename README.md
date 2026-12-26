@@ -51,7 +51,7 @@ Tudo nos planos grátis:
 
 ## Arquitetura
 
-**Servidor autoritativo.** O navegador só envia intenções (`city:build`, `city:demolish`) e desenha o que recebe. Todas as regras e validações rodam no servidor, então o jogador não consegue trapacear pelo DevTools.
+**Servidor autoritativo.** O navegador só envia intenções (`city:build`, `city:demolish`, `city:assignJob`) e desenha o que recebe. Todas as regras e validações rodam no servidor, então o jogador não consegue trapacear pelo DevTools.
 
 **Cidades em memória, banco como "lugar de dormir".**
 - O `CityManager` mantém as cidades ativas na memória e roda um tick a cada 2s.
@@ -59,8 +59,18 @@ Tudo nos planos grátis:
 - Se o processo cair de repente, perde-se até 30s de jogo.
 
 **Lógica de jogo em funções puras.**
-- `commands.ts` e `simulation.ts` recebem estado e devolvem estado novo, sem banco nem rede.
+- `commands.ts`, `jobs.ts` e `simulation.ts` recebem estado e devolvem estado novo, sem banco nem rede.
 - Isso facilita testar e permite salvar de forma assíncrona sem copiar nada.
+
+**Regras dos moradores.**
+- Com 10 de comida no estoque e vaga em alguma casa, chega 1 morador a cada 5 minutos. Cabem 5 por casa.
+- Cada morador consome 10 de comida por dia (24 horas de cidade ativa).
+- O jogador escolhe a função de cada um (fazenda ou serraria) e pode trocar. O servidor escolhe o local mais perto com vaga e com estrada até a casa. Sem estrada, ele não sai de casa.
+- O turno dura 10 minutos desde a saída de casa, e o descanso, 2 minutos desde a saída do trabalho. A produção entra no fim do turno:
+  - fazenda (10 vagas): 15 de comida e 1 de ouro por trabalhador;
+  - serraria (5 vagas): 10 de madeira e 2 de ouro por trabalhador.
+- Demolir uma casa manda embora quem mora nela. Perder o caminho ou o trabalho no meio do turno, ou trocar de função, perde o turno.
+- Os números ficam em `packages/shared/src` (`city.ts`, `buildings.ts`, `residents.ts`).
 
 **Mapa igual para todos.**
 - O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras.
@@ -70,7 +80,7 @@ Tudo nos planos grátis:
 
 **Rede econômica.**
 - Estado completo só ao entrar ou reconectar.
-- Depois disso, apenas `city:tick` (recursos) e `city:tile` (um tile que mudou).
+- Depois disso, apenas `city:tick` (recursos), `city:tile` (um tile que mudou) e `city:residents` (a lista de moradores, só quando ela muda).
 
 **Mobile.**
 - Pointer Events: arrastar, pinça e toque.
@@ -91,8 +101,8 @@ Tudo nos planos grátis:
 
 **Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
-- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Casa, fazenda e serraria têm dois estados: vazias, ficam paradas; ocupadas, soltam fumaça, têm trigo ao vento e serram toras. Por enquanto todas aparecem vazias, porque a regra de ocupação ainda não existe (`?ocupado` na URL mostra o outro estado). A estrada é parada.
-- Moradores na rua: cada um vai de casa ao trabalho e volta pela rota mais curta de estrada. A rota é calculada uma vez, e a posição sai de uma conta com o relógio, sem estado por pessoa. Aparecem no máximo 300 (100 em máquina fraca). É só visual e, sem a regra de moradores, só se vê com `?ocupado`.
+- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Casa, fazenda e serraria têm dois estados: vazias, ficam paradas; ocupadas, soltam fumaça, têm trigo ao vento e serram toras. A estrada é parada.
+- Moradores na rua: cada um vai de casa ao trabalho e volta pela rota mais curta de estrada. A rota só é refeita quando o mapa ou os moradores mudam, e a posição sai de uma conta com o relógio da cidade, sem mensagens de rede por pessoa. Aparecem no máximo 300 (100 em máquina fraca).
 - Construções com volume, luz e sombra: são montadas em 3 dimensões no código (`iso3d.ts`) e guardadas como imagem pronta. Sem motor 3D e sem imagem para baixar.
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.

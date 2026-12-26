@@ -29,8 +29,6 @@ export function GameCanvas({ onTileTap }: Props) {
 
     const renderer = new IsoRenderer({
       onTileTap: (x, y) => tapRef.current(x, y),
-      // `?ocupado` na URL: só para ver a arte. Não muda nada no jogo.
-      previewResidents: new URLSearchParams(window.location.search).has('ocupado'),
       lowEnd: isLowEndDevice(),
     });
     let ready = false;
@@ -57,7 +55,9 @@ export function GameCanvas({ onTileTap }: Props) {
 
         unsubscribe = gameClient.onMap((event) => {
           if (event.type === 'state') renderer.setCity(event.state);
-          else renderer.setTile(event.change.x, event.change.y, event.change.building);
+          else if (event.type === 'tile') renderer.setTile(event.change.x, event.change.y, event.change.building);
+          else if (event.type === 'residents') renderer.setResidents(event.residents);
+          else renderer.syncClock(event.tick);
         });
       })
       .catch((err: unknown) => {

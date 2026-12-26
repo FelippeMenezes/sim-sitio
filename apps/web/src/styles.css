@@ -287,6 +287,154 @@ body,
   animation: pulse 0.45s ease-out;
 }
 
+/* Quantos moradores estão sem função. Texto escuro no laranja: contraste ~10:1. */
+.people-badge {
+  min-width: 18px;
+  padding: 2px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  color: #1a1405;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+/* --- Painel de moradores ---
+   Ocupa só o espaço entre o HUD e o dock, e a lista rola por dentro. */
+
+.residents-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: var(--gap) 0;
+}
+
+.residents {
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.residents-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 6px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.residents-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.residents-summary {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.residents-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: -6px;
+  font-size: 20px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.residents-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--text-muted);
+}
+
+.residents-list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.resident-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px 6px 16px;
+}
+
+.resident-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.resident-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.resident-status.is-waiting {
+  color: var(--accent);
+}
+
+.resident-jobs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.job-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-hover);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.job-btn.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: rgba(246, 183, 60, 0.55);
+}
+
+.job-icon {
+  display: grid;
+  font-size: 16px;
+}
+
+.job-btn.is-active .job-icon {
+  color: var(--accent);
+}
+
+.job-btn:focus-visible,
+.residents-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* --- Dock de ferramentas --- */
 
 .dock-wrap {
@@ -524,7 +672,7 @@ body,
   }
 
   /* Nas pontas, o balão centralizado sairia da tela: o primeiro (Ouro) cola
-     na esquerda do item e o último visível (População) na direita. */
+     na esquerda do item. O último visível (População) abre um painel. */
   .resource:first-child .resource-tip {
     left: 0;
     transform: none;
@@ -532,19 +680,6 @@ body,
 
   .resource:first-child .resource-tip::before {
     left: 22px;
-  }
-
-  .tone-people .resource-tip {
-    left: auto;
-    right: 0;
-    transform: none;
-  }
-
-  .tone-people .resource-tip::before {
-    left: auto;
-    right: 16px;
-    margin-left: 0;
-    margin-right: -6px;
   }
 
   /* As 6 ferramentas dividem a largura igualmente, sem rolagem escondida. */

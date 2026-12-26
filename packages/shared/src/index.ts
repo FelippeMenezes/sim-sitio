@@ -3,5 +3,6 @@
 
 export * from './city';
 export * from './terrain';
+export * from './residents';
 export * from './buildings';
 export * from './protocol';

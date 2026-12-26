@@ -7,6 +7,8 @@ import type {
   CityState,
   ClientToServerEvents,
   CommandResult,
+  JobType,
+  Resident,
   Resources,
   ServerToClientEvents,
   TileChange,
@@ -24,13 +26,15 @@ export interface HudSnapshot {
   cityName: string | null;
   tick: number;
   resources: Resources | null;
-  population: number;
+  residents: readonly Resident[];
 }
 
-/** Eventos que interessam ao mapa: estado completo ou um tile que mudou. */
+/** Eventos que interessam ao mapa: estado completo, um tile, os moradores ou o relógio. */
 type MapListener =
   | { type: 'state'; state: CityState }
-  | { type: 'tile'; change: TileChange };
+  | { type: 'tile'; change: TileChange }
+  | { type: 'residents'; residents: readonly Resident[] }
+  | { type: 'tick'; tick: number };
 
 /**
  * Ponte entre o servidor e as duas "telas" do jogo:
@@ -47,7 +51,7 @@ export class GameClient {
     cityName: null,
     tick: 0,
     resources: null,
-    population: 0,
+    residents: [],
   };
   private hudListeners = new Set<() => void>();
   private mapListeners = new Set<(event: MapListener) => void>();
@@ -78,12 +82,19 @@ export class GameClient {
         cityName: state.name,
         tick: state.tick,
         resources: state.resources,
-        population: state.population,
+        residents: state.residents,
       });
       this.emitMap({ type: 'state', state });
     });
 
-    this.socket.on('city:tick', (update) => this.setHud(update));
+    this.socket.on('city:tick', (update) => {
+      this.setHud(update);
+      this.emitMap({ type: 'tick', tick: update.tick });
+    });
+    this.socket.on('city:residents', (residents) => {
+      this.setHud({ residents });
+      this.emitMap({ type: 'residents', residents });
+    });
     this.socket.on('city:tile', (change) => this.emitMap({ type: 'tile', change }));
   }
 
@@ -107,6 +118,13 @@ export class GameClient {
   /** Pede ao servidor para demolir o tile (x, y). */
   async demolish(x: number, y: number): Promise<CommandResult> {
     return this.send(() => this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('city:demolish', { x, y }));
+  }
+
+  /** Pede ao servidor para dar uma função a um morador. */
+  async assignJob(residentId: number, job: JobType): Promise<CommandResult> {
+    return this.send(() =>
+      this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('city:assignJob', { residentId, job }),
+    );
   }
 
   // --- Para o React (useSyncExternalStore) -------------------------------

@@ -5,21 +5,16 @@
 // calculada uma vez, e a posição sai de uma conta com o relógio. Assim não há
 // estado para guardar por pessoa, e centenas delas custam quase nada.
 
-import { isInsideMap, tileIndex, type Tile } from '@sim-sitio/shared';
+import { REST_TICKS, TICK_MS, WORK_TICKS, isInsideMap, tileIndex, type Tile } from '@sim-sitio/shared';
 
 export type Point = { x: number; y: number };
 
-/** Um morador: onde mora e onde trabalha (null = sem emprego). */
-export interface Resident {
-  home: Point;
-  work: Point | null;
-}
-
-/** Tiles por segundo: passo de quem vai trabalhar, sem correr. */
-const SPEED = 0.8;
-/** Quanto tempo a pessoa some dentro do trabalho e de casa, em segundos. */
-const WORK_SECONDS = 14;
-const HOME_SECONDS = 8;
+/** Tiles por segundo: passo de passeio, para dar tempo de ver quem passa. */
+const SPEED = 0.4;
+const WORK_SECONDS = (WORK_TICKS * TICK_MS) / 1000;
+const REST_SECONDS = (REST_TICKS * TICK_MS) / 1000;
+/** Tempo máximo de caminhada: quem mora longe aperta o passo, para chegar em casa antes do próximo turno. */
+const MAX_WALK_SECONDS = REST_SECONDS * 0.9;
 /** Quanto cada um anda à direita do meio da rua, para ida e volta não colidirem. */
 const LANE = 0.08;
 
@@ -89,21 +84,20 @@ export interface WalkerPose extends Point {
 }
 
 /**
- * Onde está uma pessoa no instante `seconds`: indo, voltando ou null (dentro de
- * casa ou do trabalho). `seed` desencontra os moradores, para não saírem todos
- * juntos como um desfile.
+ * Onde está uma pessoa `elapsed` segundos depois de sair de casa pela 1ª vez:
+ * indo, voltando ou null (dentro de casa ou do trabalho). O turno é o mesmo do
+ * servidor: sai de casa no segundo 0 e do trabalho aos 10 minutos.
  */
-export function walkerAt(route: readonly Point[], seconds: number, seed: number): WalkerPose | null {
+export function walkerAt(route: readonly Point[], elapsed: number): WalkerPose | null {
+  if (elapsed < 0) return null;
   // Os trechos das pontas têm meio tile; os do meio, um tile.
   const length = route.length - 2;
-  const walk = length / SPEED;
-  const cycle = walk * 2 + WORK_SECONDS + HOME_SECONDS;
-  // 0.618 (razão áurea) espalha bem qualquer quantidade de gente pelo ciclo.
-  const t = (seconds + ((seed * 0.618034) % 1) * cycle) % cycle;
+  const walk = Math.min(length / SPEED, MAX_WALK_SECONDS);
+  const t = elapsed % (WORK_SECONDS + REST_SECONDS);
 
-  if (t < walk) return poseOn(route, t * SPEED, 1);
-  const back = t - walk - WORK_SECONDS;
-  if (back >= 0 && back < walk) return poseOn(route, length - back * SPEED, -1);
+  if (t < walk) return poseOn(route, (t / walk) * length, 1);
+  const back = t - WORK_SECONDS;
+  if (back >= 0 && back < walk) return poseOn(route, (1 - back / walk) * length, -1);
   return null;
 }
 
@@ -131,24 +125,4 @@ function poseOn(route: readonly Point[], distance: number, direction: 1 | -1): W
 export function spread<T>(items: readonly T[], limit: number): T[] {
   if (items.length <= limit) return [...items];
   return Array.from({ length: limit }, (_, i) => items[Math.floor((i * items.length) / limit)]!);
-}
-
-/**
- * Moradores de mentira para o modo `?ocupado`, enquanto a regra não existe no
- * servidor: 5 por casa, até 10 por trabalho, na ordem do mapa.
- */
-export function previewResidents(tiles: readonly Tile[], size: number): Resident[] {
-  const at = (index: number): Point => ({ x: index % size, y: Math.floor(index / size) });
-  const jobs: Point[] = [];
-  const homes: Point[] = [];
-  tiles.forEach((tile, index) => {
-    if (tile === 'house') for (let i = 0; i < 5; i++) homes.push(at(index));
-  });
-  // Uma vaga de cada trabalho por rodada, para todos terem gente.
-  for (let round = 0; round < 10; round++) {
-    tiles.forEach((tile, index) => {
-      if (tile === 'farm' || tile === 'lumberMill') jobs.push(at(index));
-    });
-  }
-  return homes.map((home, i) => ({ home, work: jobs[i] ?? null }));
 }
