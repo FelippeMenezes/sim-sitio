@@ -5,6 +5,7 @@
 import {
   BUILDINGS,
   isInsideMap,
+  terrainAt,
   tileIndex,
   type BuildPayload,
   type CityState,
@@ -34,7 +35,8 @@ function subtract(resources: Resources, cost: Partial<Resources>): Resources {
 }
 
 /**
- * Constrói no tile se ele estiver dentro do mapa, vazio, e se houver recursos.
+ * Constrói no tile se ele estiver dentro do mapa, vazio, em terra firme, e se
+ * houver recursos.
  * Cobra o custo da construção.
  */
 export function applyBuild(state: CityState, cmd: BuildPayload): CommandOutcome {
@@ -45,6 +47,11 @@ export function applyBuild(state: CityState, cmd: BuildPayload): CommandOutcome 
   const index = tileIndex(state.size, cmd.x, cmd.y);
   if (state.tiles[index] !== null) {
     return { ok: false, error: 'Esse terreno já está ocupado.' };
+  }
+
+  // Árvore não impede: ela é derrubada pela obra. Só a água bloqueia.
+  if (terrainAt(cmd.x, cmd.y) === 'water') {
+    return { ok: false, error: 'Não dá para construir na água.' };
   }
 
   const def = BUILDINGS[cmd.building];

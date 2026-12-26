@@ -62,6 +62,12 @@ Tudo nos planos grátis:
 - `commands.ts` e `simulation.ts` recebem estado e devolvem estado novo, sem banco nem rede.
 - Isso facilita testar e permite salvar de forma assíncrona sem copiar nada.
 
+**Mapa igual para todos.**
+- O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras.
+- É constante do jogo: não vai para o banco nem para a rede.
+- Não se constrói na água. Construir sobre uma árvore a remove, e ela volta se a construção for demolida.
+- As árvores balançam com um vento leve, cada tipo do seu jeito. A água é parada, para não gastar processador.
+
 **Rede econômica.**
 - Estado completo só ao entrar ou reconectar.
 - Depois disso, apenas `city:tick` (recursos) e `city:tile` (um tile que mudou).
@@ -85,7 +91,7 @@ Tudo nos planos grátis:
 
 **Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
-- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas das construções visíveis e para quando não há nenhuma na tela. Com `prefers-reduced-motion`, nada se mexe. Hoje: o trigo das fazendas balança e viajantes andam nas estradas, com animação própria nos cruzamentos.
+- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Hoje: o trigo das fazendas balança e viajantes andam nas estradas, com animação própria nos cruzamentos.
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
 - Modo leve automático (2 núcleos ou ≤ 2 GB de RAM, ou sem WebGL): painéis opacos, sem desfoque nem animações, resolução 1×.

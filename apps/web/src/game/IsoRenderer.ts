@@ -1,4 +1,4 @@
-// Desenho do mapa isométrico com PixiJS: chão, construções e cursor, com
+// Desenho do mapa isométrico com PixiJS: chão, água, árvores, construções e cursor, com
 // desenho sob demanda e culling para rodar em máquinas fracas.
 
 // Apesar do nome, este módulo faz o PixiJS funcionar SEM eval: troca o código
@@ -6,11 +6,12 @@
 // continua proibindo 'unsafe-eval' (veja vite.config.ts).
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Culler, Graphics, Rectangle, Sprite, Ticker, type Texture } from 'pixi.js';
-import { isInsideMap, tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
+import { isInsideMap, terrainAt, tileIndex, type BuildingType, type CityState, type Tile } from '@sim-sitio/shared';
 import { ART_FRAME, BUILDING_ART, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
 import { CameraController } from './CameraController';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
+import { TREE_FRAMES, drawTree, drawWater, treeTicksPerFrame, treeVariant } from './terrainArt';
 
 // Paleta do chão, inspirada nos city builders isométricos dos anos 90.
 const GRASS = [0x4f9a3f, 0x4a923b];
@@ -22,10 +23,12 @@ const OUTLINE = { width: 1, color: 0x1a1a1a, alpha: 0.6 };
 /** O chão é dividido em blocos de N×N tiles para pular o que está fora da tela. */
 const CHUNK = 8;
 
-/** Uma construção animada no mapa: o sprite, seus quadros e onde ela está. */
+/** Uma construção ou árvore animada no mapa: o sprite, seus quadros e onde está. */
 interface AnimatedTile {
   sprite: Sprite;
   frames: Texture[];
+  /** Passos do relógio que cada quadro dura: 1 nas construções, mais nas árvores. */
+  ticksPerFrame: number;
   x: number;
   y: number;
 }
@@ -62,14 +65,15 @@ interface RendererOptions {
  * 4. Animação barata. Cada construção é um Sprite com texturas geradas UMA
  *    vez por tipo (veja buildingArt.ts). Um relógio único (8 quadros/s, 4 em
  *    máquina fraca) troca a textura só das construções visíveis e pede um
- *    desenho. Sem construção animada na tela, o relógio não é reagendado e
+ *    desenho. As árvores trocam só 2 vezes por segundo e, quando só há elas na
+ *    tela, o relógio desacelera para esse ritmo. Sem nada animado na tela, o relógio não é reagendado e
  *    o jogo volta a ficar parado. Com a aba escondida, o navegador não roda
  *    o requestAnimationFrame e a corrente também para.
  *
  * Camadas, de baixo para cima:
  *   world
- *   ├── ground     (blocos de chão, cada um um Graphics)
- *   ├── buildings  (um Sprite por construção, ordenados pela profundidade)
+ *   ├── ground     (blocos de chão com grama e água, cada um um Graphics)
+ *   ├── buildings  (um Sprite por construção ou árvore, ordenados pela profundidade)
  *   └── cursor     (o losango amarelo de seleção)
  */
 export class IsoRenderer {
@@ -87,7 +91,7 @@ export class IsoRenderer {
    * geradas.
    */
   private textures = new Map<string, Texture[]>();
-  /** Só as construções com mais de 1 quadro: o relógio percorre só estas. */
+  /** Só o que tem mais de 1 quadro (construções e árvores): o relógio percorre só isto. */
   private animated = new Map<number, AnimatedTile>();
   private animationFps = 0;
   private animationTick = 0;
@@ -179,8 +183,8 @@ export class IsoRenderer {
     // O mapa inteiro primeiro: assim cada tile já enxerga todos os vizinhos
     // e não precisa redesenhar ninguém ao redor.
     this.tiles = [...state.tiles];
-    this.tiles.forEach((tile, index) => {
-      if (tile) this.placeSprite(index % state.size, Math.floor(index / state.size));
+    this.tiles.forEach((_, index) => {
+      this.placeSprite(index % state.size, Math.floor(index / state.size));
     });
 
     if (!this.centered) {
@@ -205,7 +209,11 @@ export class IsoRenderer {
     }
   }
 
-  /** (Re)cria o sprite do tile (x, y) a partir do mapa guardado em `tiles`. */
+  /**
+   * (Re)cria o sprite do tile (x, y): a construção guardada em `tiles` ou, sem
+   * ela, a árvore do terreno. Por isso a árvore some ao construir em cima e
+   * volta ao demolir.
+   */
   private placeSprite(x: number, y: number): void {
     const index = tileIndex(this.size, x, y);
     const tile = this.tiles[index];
@@ -213,35 +221,56 @@ export class IsoRenderer {
     this.sprites.delete(index);
     this.animated.delete(index);
 
-    if (tile) {
-      const frames = this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y));
-      const sprite = new Sprite(frames[animationFrame(this.animationTick, x, y, frames.length)]);
+    const frames = tile
+      ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y))
+      : terrainAt(x, y) === 'tree'
+        ? this.treeTextures(treeVariant(x, y))
+        : null;
+
+    if (frames) {
+      const ticksPerFrame = tile ? 1 : treeTicksPerFrame(this.animationFps);
+      const sprite = new Sprite(this.currentTexture({ frames, ticksPerFrame, x, y }));
       const top = tileToScreen(x, y);
       sprite.position.set(top.x + ART_FRAME.x, top.y + TILE_H / 2 + ART_FRAME.y);
       sprite.zIndex = x + y; // quem está mais "para baixo" na tela fica por cima
       sprite.cullable = true;
       this.buildings.addChild(sprite);
       this.sprites.set(index, sprite);
-      if (frames.length > 1) this.animated.set(index, { sprite, frames, x, y });
+      if (frames.length > 1) this.animated.set(index, { sprite, frames, ticksPerFrame, x, y });
     }
     this.requestRender();
   }
 
+  /** A textura que uma construção ou árvore mostra no passo atual do relógio. */
+  private currentTexture({ frames, ticksPerFrame, x, y }: Omit<AnimatedTile, 'sprite'>): Texture | undefined {
+    const step = Math.floor(this.animationTick / ticksPerFrame);
+    return frames[animationFrame(step, x, y, frames.length)];
+  }
+
+  /** Os quadros de uma construção nesta variante. */
+  private texturesFor(type: BuildingType, variant: number): Texture[] {
+    const art = BUILDING_ART[type];
+    return this.cachedTextures(`${type}:${variant}`, art.frames(variant), (g, frame) => art.draw(g, frame, variant));
+  }
+
+  /** Os quadros de uma árvore balançando ao vento. */
+  private treeTextures(variant: number): Texture[] {
+    return this.cachedTextures(`tree:${variant}`, TREE_FRAMES, (g, frame) => drawTree(g, frame, variant));
+  }
+
   /**
-   * Os quadros de um tipo + variante, desenhados uma vez e guardados.
+   * Gera os quadros na 1ª vez que `key` aparece e depois devolve os guardados.
    * Desenhar formas (Graphics) custa caro; copiar uma textura pronta é barato,
    * e sprites com a mesma textura são desenhados juntos pelo WebGL.
    */
-  private texturesFor(type: BuildingType, variant: number): Texture[] {
-    const key = `${type}:${variant}`;
+  private cachedTextures(key: string, count: number, draw: (g: Graphics, frame: number) => void): Texture[] {
     const cached = this.textures.get(key);
     if (cached) return cached;
-    const art = BUILDING_ART[type];
     const frame = new Rectangle(ART_FRAME.x, ART_FRAME.y, ART_FRAME.width, ART_FRAME.height);
     const frames: Texture[] = [];
-    for (let i = 0; i < art.frames(variant); i++) {
+    for (let i = 0; i < count; i++) {
       const g = new Graphics();
-      art.draw(g, i, variant);
+      draw(g, i);
       frames.push(
         this.app.renderer.generateTexture({
           target: g,
@@ -262,28 +291,38 @@ export class IsoRenderer {
    * Agenda o próximo quadro de animação, se ainda não houver um agendado.
    * É um setTimeout de uma vez só, não um setInterval: quem decide se a
    * corrente continua é o próximo desenho (veja requestRender).
+   * `ticks` é quantos passos esperar: ninguém visível muda antes disso, então
+   * acordar o processador no meio do caminho seria desperdício.
    */
-  private scheduleAnimation(): void {
+  private scheduleAnimation(ticks: number): void {
     if (this.animationTimer !== null || this.animationFps === 0 || this.destroyed) return;
-    this.animationTimer = window.setTimeout(this.advanceAnimation, 1000 / this.animationFps);
+    this.animationTimer = window.setTimeout(() => this.advanceAnimation(ticks), (1000 * ticks) / this.animationFps);
   }
 
-  /** Um passo do relógio: troca a textura das construções visíveis e pede desenho. */
-  private advanceAnimation = (): void => {
+  /** Avança o relógio: troca a textura do que está visível e pede desenho. */
+  private advanceAnimation(ticks: number): void {
     this.animationTimer = null;
-    this.animationTick++;
+    this.animationTick += ticks;
     for (const tile of this.animated.values()) {
       if (tile.sprite.culled) continue; // fora da tela: nem troca
-      const texture = tile.frames[animationFrame(this.animationTick, tile.x, tile.y, tile.frames.length)];
+      const texture = this.currentTexture(tile);
       if (texture) tile.sprite.texture = texture;
     }
     this.requestRender();
-  };
+  }
 
-  /** Há alguma construção animada dentro da tela (depois do último culling)? */
-  private hasVisibleAnimation(): boolean {
-    for (const tile of this.animated.values()) if (!tile.sprite.culled) return true;
-    return false;
+  /**
+   * Daqui a quantos passos algo visível muda de quadro (depois do último
+   * culling). Vale o mais rápido da tela; null se nada na tela se mexe.
+   */
+  private ticksToNextFrame(): number | null {
+    let ticks: number | null = null;
+    for (const tile of this.animated.values()) {
+      if (tile.sprite.culled) continue;
+      if (tile.ticksPerFrame === 1) return 1; // não há nada mais rápido
+      ticks = Math.min(ticks ?? Infinity, tile.ticksPerFrame);
+    }
+    return ticks;
   }
 
   /**
@@ -303,8 +342,9 @@ export class IsoRenderer {
       this.app.render();
       this.renderCount++;
       // A corrente da animação: desenho → agenda próximo quadro → desenho...
-      // Sem construção animada visível, ela para aqui sozinha.
-      if (this.hasVisibleAnimation()) this.scheduleAnimation();
+      // Sem nada animado visível, ela para aqui sozinha.
+      const ticks = this.ticksToNextFrame();
+      if (ticks !== null) this.scheduleAnimation(ticks);
     });
   };
 
@@ -364,6 +404,10 @@ export class IsoRenderer {
         const chunk = new Graphics();
         for (let y = cy; y < Math.min(cy + CHUNK, n); y++) {
           for (let x = cx; x < Math.min(cx + CHUNK, n); x++) {
+            if (terrainAt(x, y) === 'water') {
+              drawWater(chunk, x, y, n);
+              continue;
+            }
             const top = tileToScreen(x, y);
             chunk
               .poly(diamond(top.x, top.y + TILE_H / 2))
