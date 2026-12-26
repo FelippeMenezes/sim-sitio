@@ -128,10 +128,10 @@ describe('applyTouchTree', () => {
   });
 
   it('a da esquerda traz 1 morador, se houver vaga', () => {
-    const result = applyTouchTree(newCity(['h']), { x: 1, y: 47 });
+    const result = applyTouchTree(newCity(['h']), { x: 1, y: 46 });
     expect(result.ok && result.state.residents).toHaveLength(1);
-    expect(applyTouchTree(newCity(), { x: 1, y: 47 }).ok).toBe(false);
-    expect(applyTouchTree(newCity(['h'], { residents: peopleAt(0, 0, 5) }), { x: 1, y: 47 }).ok).toBe(false);
+    expect(applyTouchTree(newCity(), { x: 1, y: 46 }).ok).toBe(false);
+    expect(applyTouchTree(newCity(['h'], { residents: peopleAt(0, 0, 5) }), { x: 1, y: 46 }).ok).toBe(false);
   });
 
   it('árvore comum, grama, fora do mapa e árvore derrubada não dão nada', () => {
