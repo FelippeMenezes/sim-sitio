@@ -13,12 +13,18 @@ import { CameraController } from './CameraController';
 import { CityClock } from './cityClock';
 import { TILE_H, diamond, screenToTile, tileToScreen } from './iso';
 import { mapAnimationFps, rendererPreference } from './performance';
-import { TREE_FRAMES, drawTree, drawWater, treeTicksPerFrame, treeVariant } from './terrainArt';
+import {
+  TREE_FRAMES,
+  distanceToWater,
+  drawTree,
+  drawWater,
+  groundColors,
+  treeTicksPerFrame,
+  treeVariant,
+} from './terrainArt';
 import { WALKER_CELLS, WALKER_FRAME, WALKER_STEPS, drawWalker } from './walkerArt';
 
-// Paleta do chão, inspirada nos city builders isométricos dos anos 90.
-const GRASS = [0x4f9a3f, 0x4a923b];
-const GRASS_EDGE = 0x3a7a2e;
+// Laterais do mapa. As cores do chão ficam em terrainArt.ts.
 const DIRT_LEFT = 0x8a5a2b;
 const DIRT_RIGHT = 0x6e4520;
 const MAP_DEPTH = 18; // espessura do "bloco de terra" sob o mapa
@@ -529,10 +535,11 @@ export class IsoRenderer {
               continue;
             }
             const top = tileToScreen(x, y);
+            const { tones, edge } = groundColors(distanceToWater(x, y));
             chunk
               .poly(diamond(top.x, top.y + TILE_H / 2))
-              .fill(GRASS[(x + y) % 2]!)
-              .stroke({ width: 1, color: GRASS_EDGE, alpha: 0.5 });
+              .fill(tones[(x + y) % 2]!)
+              .stroke({ width: 1, color: edge, alpha: 0.5 });
           }
         }
         chunk.cullable = true;

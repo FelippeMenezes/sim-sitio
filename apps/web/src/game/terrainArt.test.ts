@@ -1,9 +1,37 @@
-// Testes das decisões de desenho do terreno: margem da água e tipo de árvore.
+// Testes das decisões de desenho do terreno: cor do chão, margem da água e tipo de árvore.
 
 import { describe, expect, it } from 'vitest';
 import type { Graphics } from 'pixi.js';
 import { MAP_SIZE, terrainAt } from '@sim-sitio/shared';
-import { TREE_FRAMES, TREE_VARIANTS, drawTree, shoreSides, treeTicksPerFrame, treeVariant } from './terrainArt';
+import {
+  TREE_FRAMES,
+  TREE_VARIANTS,
+  distanceToWater,
+  drawTree,
+  groundColors,
+  shoreSides,
+  treeTicksPerFrame,
+  treeVariant,
+} from './terrainArt';
+
+describe('cor do chão', () => {
+  it('muda depois de 5 e depois de 10 tiles da água', () => {
+    const [dark, medium, light] = [groundColors(1), groundColors(6), groundColors(11)];
+    expect(new Set([dark, medium, light]).size).toBe(3);
+    expect(groundColors(5)).toBe(dark);
+    expect(groundColors(5.1)).toBe(medium);
+    expect(groundColors(10)).toBe(medium);
+    expect(groundColors(10.1)).toBe(light);
+  });
+
+  it('mede a distância em linha reta até a água mais próxima', () => {
+    expect(distanceToWater(9, 13)).toBe(0); // dentro do lago
+    // Na linha 0, o rio passa em x = 8, e a outra água está longe.
+    expect(terrainAt(8, 0)).toBe('water');
+    expect(distanceToWater(3, 0)).toBe(5);
+    expect(distanceToWater(2, 0)).toBe(6);
+  });
+});
 
 describe('shoreSides', () => {
   it('só marca margem em lado que encosta em terra dentro do mapa', () => {

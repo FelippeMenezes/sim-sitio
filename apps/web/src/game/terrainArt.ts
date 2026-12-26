@@ -1,9 +1,9 @@
-// Arte do terreno: água (rios e lagos) e árvores. A água é parada. As árvores
+// Arte do terreno: cores do chão, água (rios e lagos) e árvores. A água é parada. As árvores
 // balançam com um vento leve, num ritmo lento de propósito: há árvore em quase
 // toda tela, e o público joga em computador fraco.
 
 import type { Graphics } from 'pixi.js';
-import { terrainAt } from '@sim-sitio/shared';
+import { MAP_SIZE, terrainAt } from '@sim-sitio/shared';
 import { TILE_H, diamond, tileToScreen } from './iso';
 import { SHADOW, shade } from './iso3d';
 
@@ -12,6 +12,46 @@ const WATER_RIPPLE = 0x7db6d8;
 const SAND = 0xd2bd84;
 const TRUNK = 0x6b4526;
 const PINE = 0x2a6040;
+
+/** As cores de um tipo de chão: dois tons alternados, como um tabuleiro, e a linha entre os tiles. */
+interface GroundColors {
+  tones: readonly [number, number];
+  edge: number;
+}
+
+/** O verde clareia conforme a água fica longe: grama viçosa na beira, mais seca no resto. */
+const DARK_GREEN: GroundColors = { tones: [0x418534, 0x3d7e31], edge: 0x2f6826 };
+const GREEN: GroundColors = { tones: [0x4f9a3f, 0x4a923b], edge: 0x3a7a2e };
+const LIGHT_GREEN: GroundColors = { tones: [0x62ae4e, 0x5da649], edge: 0x4a8c3a };
+/** Até quantos tiles da água vai cada faixa. */
+const DARK_GREEN_REACH = 5;
+const GREEN_REACH = 10;
+
+/** As cores do chão a `distance` tiles da água. */
+export function groundColors(distance: number): GroundColors {
+  if (distance <= DARK_GREEN_REACH) return DARK_GREEN;
+  return distance <= GREEN_REACH ? GREEN : LIGHT_GREEN;
+}
+
+let waterTiles: { x: number; y: number }[] | null = null;
+
+/**
+ * Distância, em tiles, do tile (x, y) até a água mais próxima. Em linha reta, e
+ * não contando passos: assim as faixas de cor acompanham a curva da margem.
+ * Só é chamada ao montar o chão, uma vez por entrada na cidade.
+ */
+export function distanceToWater(x: number, y: number): number {
+  if (!waterTiles) {
+    waterTiles = [];
+    for (let wy = 0; wy < MAP_SIZE; wy++) {
+      for (let wx = 0; wx < MAP_SIZE; wx++) if (terrainAt(wx, wy) === 'water') waterTiles.push({ x: wx, y: wy });
+    }
+  }
+  let nearest = Infinity;
+  // Compara os quadrados e tira a raiz só no fim: mesma resposta, conta mais barata.
+  for (const water of waterTiles) nearest = Math.min(nearest, (water.x - x) ** 2 + (water.y - y) ** 2);
+  return Math.sqrt(nearest);
+}
 
 /** Quantos desenhos de árvore existem. Poucos: cada um é uma textura. */
 export const TREE_VARIANTS = 3;
