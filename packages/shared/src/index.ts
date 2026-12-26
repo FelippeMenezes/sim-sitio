@@ -2,5 +2,6 @@
 // Os schemas zod NÃO entram aqui (veja schemas.ts).
 
 export * from './city';
+export * from './terrain';
 export * from './buildings';
 export * from './protocol';
