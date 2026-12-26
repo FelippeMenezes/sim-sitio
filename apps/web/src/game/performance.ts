@@ -40,8 +40,8 @@ export function enableLowFx(): void {
 }
 
 /**
- * Quantos quadros por segundo as animações do mapa usam. 8 é o ritmo
- * "picotado" do pixel art retrô e custa pouco. Máquina fraca ou Canvas 2D:
+ * Quantos quadros por segundo as animações do mapa usam. 8 é o ritmo dos
+ * sprites de jogos antigos e custa pouco. Máquina fraca ou Canvas 2D:
  * metade. Quem pediu menos movimento no sistema (prefers-reduced-motion): 0,
  * e cada construção fica parada no primeiro quadro.
  */

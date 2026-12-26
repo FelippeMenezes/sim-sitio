@@ -3,7 +3,6 @@
 // "variante", uma soma de bits com os lados ligados.
 
 import type { Graphics } from 'pixi.js';
-import { BUILDINGS } from '@sim-sitio/shared';
 import { diamond } from './iso';
 import { SHADOW, iso, poly, shade } from './iso3d';
 
@@ -32,6 +31,7 @@ export function roadConnections(variant: number): number {
   return roadSides(variant).length;
 }
 
+const PAVING = 0x8a7f6a;
 const TRACK = 0xa8946c;
 const CURB = 0xb0a894;
 /** Pedras por lado do tile. */
@@ -39,8 +39,7 @@ const STONES = 7;
 
 /** Calçamento: a argamassa escura por baixo e as pedras por cima, em 3 tons. */
 function drawPaving(g: Graphics): void {
-  const { top } = BUILDINGS.road.colors;
-  g.poly(diamond(0, 0)).fill(shade(top, 0.72));
+  g.poly(diamond(0, 0)).fill(shade(PAVING, 0.72));
   const size = 1 / STONES;
   for (const [tone, light] of [0.92, 1.04, 1.16].entries()) {
     for (let i = 0; i < STONES * STONES; i++) {
@@ -52,7 +51,7 @@ function drawPaving(g: Graphics): void {
       const [u1, v1] = [u + size * 0.8, v + size * 0.8];
       g.poly(poly(iso(u, v), iso(u1, v), iso(u1, v1), iso(u, v1)));
     }
-    g.fill(shade(top, light));
+    g.fill(shade(PAVING, light));
   }
 }
 

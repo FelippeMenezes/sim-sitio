@@ -1,18 +1,9 @@
 // Testes das decisões de desenho do terreno: cor do chão, margem da água e tipo de árvore.
 
 import { describe, expect, it } from 'vitest';
-import type { Graphics } from 'pixi.js';
 import { MAP_SIZE, terrainAt } from '@sim-sitio/shared';
-import {
-  TREE_FRAMES,
-  TREE_VARIANTS,
-  distanceToWater,
-  drawTree,
-  groundColors,
-  shoreSides,
-  treeTicksPerFrame,
-  treeVariant,
-} from './terrainArt';
+import { TREE_VARIANTS } from './spriteAtlas';
+import { distanceToWater, groundColors, shoreSides, treeVariant } from './terrainArt';
 
 describe('cor do chão', () => {
   it('muda depois de 5 e depois de 10 tiles da água', () => {
@@ -61,45 +52,13 @@ describe('treeVariant', () => {
     const used = new Set(Array.from({ length: MAP_SIZE }, (_, x) => treeVariant(x, 0)));
     expect(used).toEqual(new Set(Array.from({ length: TREE_VARIANTS }, (_, i) => i)));
   });
-});
 
-describe('vento nas árvores', () => {
-  /** Anota os comandos de desenho em vez de desenhar, para comparar quadros sem tela. */
-  function record(variant: number, frame: number): string[] {
-    const calls: string[] = [];
-    const g: unknown = new Proxy(
-      {},
-      {
-        get: (_, name) => (...args: unknown[]) => {
-          calls.push(`${String(name)} ${JSON.stringify(args)}`);
-          return g;
-        },
-      },
-    );
-    drawTree(g as Graphics, frame, variant);
-    return calls;
-  }
-
-  it.each([0, 1, 2])('a árvore %i se mexe, mas a sombra e o pé do tronco ficam no lugar', (variant) => {
-    const frames = Array.from({ length: TREE_FRAMES }, (_, frame) => record(variant, frame));
-    expect(new Set(frames.map(String)).size).toBeGreaterThan(1);
-    // Os 4 primeiros comandos são a sombra e o tronco (forma + preenchimento).
-    for (const frame of frames) expect(frame.slice(0, 4)).toEqual(frames[0]!.slice(0, 4));
-  });
-
-  it('a copa anda no máximo 1 pixel entre quadros seguidos, inclusive ao recomeçar', () => {
-    for (let variant = 0; variant < TREE_VARIANTS; variant++) {
-      for (let frame = 0; frame < TREE_FRAMES; frame++) {
-        const a = record(variant, frame).join().match(/-?\d+(\.\d+)?/g)!.map(Number);
-        const b = record(variant, (frame + 1) % TREE_FRAMES).join().match(/-?\d+(\.\d+)?/g)!.map(Number);
-        a.forEach((value, i) => expect(Math.abs(value - b[i]!)).toBeLessThanOrEqual(1 + 1e-9));
-      }
+  it('não alinha o mesmo tipo em fila: a mata não pode parecer plantação', () => {
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
+      let equal = 0;
+      for (let y = 1; y < 41; y++) for (let x = 0; x < 40; x++) if (treeVariant(x, y) === treeVariant(x + dx, y + dy)) equal++;
+      // Ao acaso, 1 em cada 5 vizinhos coincide (320 de 1600).
+      expect(equal).toBeLessThan(480);
     }
-  });
-
-  it('o ritmo é de 2 quadros por segundo na máquina boa (8) e na fraca (4)', () => {
-    expect(8 / treeTicksPerFrame(8)).toBe(2);
-    expect(4 / treeTicksPerFrame(4)).toBe(2);
-    expect(treeTicksPerFrame(0)).toBe(1); // "reduzir movimento": relógio desligado, sem divisão por zero
   });
 });

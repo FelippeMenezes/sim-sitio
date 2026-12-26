@@ -1,7 +1,7 @@
 // Testes da fumaça da chaminé: sobe, some e o ciclo emenda sem pulo.
 
 import { describe, expect, it } from 'vitest';
-import { SMOKE_FRAMES, smokePuffs } from './houseArt';
+import { SMOKE_FRAMES, smokePuffs } from './smoke.ts';
 
 describe('smokePuffs', () => {
   it('quanto mais alto o rolo, maior, mais transparente e mais à direita', () => {

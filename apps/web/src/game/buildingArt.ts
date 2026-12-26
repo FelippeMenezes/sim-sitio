@@ -1,73 +1,32 @@
-// Catálogo da arte das construções. O desenho de cada uma fica no arquivo dela
-// (houseArt.ts, farmArt.ts, roadArt.ts, lumberMillArt.ts). Cada construção diz quantos quadros
-// tem e como desenhar cada um. O IsoRenderer transforma esses desenhos em
-// texturas UMA vez, no carregamento, e animar vira só trocar a textura do
-// sprite. Por isso o padrão aguenta o mapa inteiro animado em máquina fraca.
-//
-// Construção parada é só uma animação de 1 quadro: o mesmo caminho serve
-// para todas, e dar vida a uma nova é mudar `frames` e o `draw`.
+// Catálogo da arte das construções e árvores: qual animação da folha de sprites
+// cada uma mostra. As imagens são modelos 3D fotografados (apps/web/art), como
+// nos jogos dos anos 2000: o jogo só cola a foto, e por isso o mapa cheio roda em
+// máquina fraca. Construção parada é só uma animação de 1 quadro.
 //
 // Casa, fazenda e serraria têm um desenho para quando estão vazias e outro para
-// quando há gente. A estrada muda conforme a vizinhança: é
-// reta, curva, ponta ou cruzamento dependendo de onde há outras estradas.
-// Isso é a "variante" do tile (veja tileVariant).
+// quando há gente. A estrada continua desenhada em código (roadArt.ts) e muda
+// conforme a vizinhança: reta, curva, ponta ou cruzamento (veja tileVariant).
 
-import type { Graphics } from 'pixi.js';
 import { isInsideMap, tileIndex, type BuildingType, type Tile } from '@sim-sitio/shared';
-import { FARM_FRAMES, drawFarm } from './farmArt';
-import { SMOKE_FRAMES, drawHouse } from './houseArt';
-import { TILE_H, TILE_W } from './iso';
-import { MILL_FRAMES, drawLumberMill } from './lumberMillArt';
-import { ROAD_SIDES, drawRoad, type Point } from './roadArt';
-
-/**
- * Retângulo comum a todas as texturas, relativo ao CENTRO do losango do tile.
- * Fixo de propósito: se cada quadro tivesse o próprio tamanho, a construção
- * "pularia" na tela ao trocar de quadro. A folga em cima cabe a mais alta
- * (casa, com a chaminé a 32 px).
- */
-export const ART_FRAME = {
-  x: -TILE_W / 2 - 2,
-  y: -TILE_H / 2 - 40,
-  width: TILE_W + 4,
-  height: TILE_H + 44,
-} as const;
-
-/** Como desenhar uma construção: quantos quadros e o desenho de cada um. */
-export interface BuildingArt {
-  /** Quantos quadros a animação tem nesta variante (1 = parada). */
-  frames(variant: number): number;
-  /** Desenha o quadro `frame` com o centro do losango do tile em (0, 0). */
-  draw(g: Graphics, frame: number, variant: number): void;
-  /** Passos do relógio que cada quadro dura (1 se omitido). Mais = mais lento e mais barato. */
-  ticksPerFrame?: number;
-}
+import { ROAD_SIDES, type Point } from './roadArt';
+import type { SpriteName } from './spriteAtlas';
 
 /** Variantes de casa, fazenda e serraria: sem ninguém ou com pelo menos 1 pessoa. */
 export const EMPTY = 0;
 export const OCCUPIED = 1;
 
-// --- Catálogo ----------------------------------------------------------------
+/** O nome, na folha de sprites, de uma construção nesta variante. */
+export function buildingSprite(type: Exclude<BuildingType, 'road'>, variant: number): SpriteName {
+  return `${type}:${variant === OCCUPIED ? 'occupied' : 'empty'}`;
+}
 
-/** A arte de cada construção. */
-export const BUILDING_ART: Record<BuildingType, BuildingArt> = {
-  road: { frames: () => 1, draw: (g, _frame, variant) => drawRoad(g, variant) },
-  // Sem ninguém, 1 quadro só: construção vazia não gasta processador.
-  // A fumaça é lenta porque a casa é o que mais se repete no mapa.
-  house: {
-    frames: (variant) => (variant === OCCUPIED ? SMOKE_FRAMES : 1),
-    draw: (g, frame, variant) => drawHouse(g, frame, variant === OCCUPIED),
-    ticksPerFrame: 2,
-  },
-  farm: {
-    frames: (variant) => (variant === OCCUPIED ? FARM_FRAMES : 1),
-    draw: (g, frame, variant) => drawFarm(g, frame, variant === OCCUPIED),
-  },
-  lumberMill: {
-    frames: (variant) => (variant === OCCUPIED ? MILL_FRAMES : 1),
-    draw: (g, frame, variant) => drawLumberMill(g, frame, variant === OCCUPIED),
-  },
-};
+/**
+ * Passos do relógio que cada quadro dura. Mais = mais lento e mais barato. A
+ * fumaça é lenta porque a casa é o que mais se repete no mapa.
+ */
+export function ticksPerFrame(type: BuildingType): number {
+  return type === 'house' ? 2 : 1;
+}
 
 /**
  * A variante de um tile. Casa, fazenda e serraria têm duas: vazia ou ocupada.

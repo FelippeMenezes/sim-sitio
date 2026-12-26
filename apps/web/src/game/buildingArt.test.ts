@@ -1,10 +1,11 @@
-// Testes da escolha de quadro das animações, do catálogo de arte e da
+// Testes da escolha de quadro das animações, da arte de cada construção e da
 // variante da estrada (reta, curva, ponta ou cruzamento).
 
 import { describe, expect, it } from 'vitest';
-import { BUILDING_TYPES, type Tile } from '@sim-sitio/shared';
-import { BUILDING_ART, EMPTY, OCCUPIED, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
+import type { Tile } from '@sim-sitio/shared';
+import { EMPTY, OCCUPIED, animationFrame, buildingSprite, tileVariant, variantNeighbors } from './buildingArt';
 import { roadConnections } from './roadArt';
+import { stripFrames } from './spriteAtlas';
 
 describe('animationFrame', () => {
   it('construção de 1 quadro fica sempre no quadro 0', () => {
@@ -28,18 +29,10 @@ describe('animationFrame', () => {
   });
 });
 
-describe('BUILDING_ART', () => {
-  it('toda construção do catálogo tem arte com pelo menos 1 quadro', () => {
-    for (const type of BUILDING_TYPES) expect(BUILDING_ART[type].frames(0)).toBeGreaterThanOrEqual(1);
-  });
-
+describe('buildingSprite', () => {
   it.each(['house', 'farm', 'lumberMill'] as const)('%s fica parada vazia e animada com gente', (type) => {
-    expect(BUILDING_ART[type].frames(EMPTY)).toBe(1);
-    expect(BUILDING_ART[type].frames(OCCUPIED)).toBeGreaterThan(1);
-  });
-
-  it('a estrada é parada em todos os formatos', () => {
-    for (let variant = 0; variant < 16; variant++) expect(BUILDING_ART.road.frames(variant)).toBe(1);
+    expect(stripFrames(buildingSprite(type, EMPTY))).toBe(1);
+    expect(stripFrames(buildingSprite(type, OCCUPIED))).toBeGreaterThan(1);
   });
 });
 

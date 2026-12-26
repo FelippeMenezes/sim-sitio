@@ -1,17 +1,15 @@
-// Arte do terreno: cores do chão, água (rios e lagos) e árvores. A água é parada. As árvores
-// balançam com um vento leve, num ritmo lento de propósito: há árvore em quase
-// toda tela, e o público joga em computador fraco.
+// Arte do terreno: cores do chão, água (rios e lagos) e qual árvore cada tile
+// mostra. Tudo parado de propósito: há árvore em quase toda tela, e o público
+// joga em computador fraco. As imagens das árvores vêm da folha de sprites.
 
 import type { Graphics } from 'pixi.js';
 import { MAP_SIZE, terrainAt } from '@sim-sitio/shared';
 import { TILE_H, diamond, tileToScreen } from './iso';
-import { SHADOW, shade } from './iso3d';
+import { TREE_VARIANTS } from './spriteAtlas';
 
 const WATER = 0x3f86b8;
 const WATER_RIPPLE = 0x7db6d8;
 const SAND = 0xd2bd84;
-const TRUNK = 0x6b4526;
-const PINE = 0x2a6040;
 
 /** As cores de um tipo de chão: dois tons alternados, como um tabuleiro, e a linha entre os tiles. */
 interface GroundColors {
@@ -53,29 +51,15 @@ export function distanceToWater(x: number, y: number): number {
   return Math.sqrt(nearest);
 }
 
-/** Quantos desenhos de árvore existem. Poucos: cada um é uma textura. */
-export const TREE_VARIANTS = 3;
-
 /**
- * Quanto o topo da copa anda, em pixels, em cada quadro. Vai a favor do vento
- * e volta, 1 pixel por vez: mais que isso parece vendaval.
+ * Escolhe a árvore do tile. Depende só da posição, então é igual para todos. A
+ * conta embaralha os bits (um "hash"): uma soma simples repetiria o mesmo tipo em
+ * fila, e a mata pareceria plantação.
  */
-const TREE_SWAY = [0, 1, 2, 1];
-export const TREE_FRAMES = TREE_SWAY.length;
-/** Quadros por segundo das árvores, em qualquer máquina. */
-const TREE_FPS = 2;
-
-/**
- * Quantos passos do relógio do mapa cada quadro da árvore dura. Com o relógio
- * a 8 por segundo são 4 passos; na máquina fraca, a 4, são 2.
- */
-export function treeTicksPerFrame(animationFps: number): number {
-  return Math.max(1, Math.round(animationFps / TREE_FPS));
-}
-
-/** Escolhe a árvore do tile. Depende só da posição, então é igual para todos. */
 export function treeVariant(x: number, y: number): number {
-  return (x * 7 + y * 13) % TREE_VARIANTS;
+  let hash = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263);
+  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+  return ((hash ^ (hash >>> 16)) >>> 0) % TREE_VARIANTS;
 }
 
 /**
@@ -119,51 +103,4 @@ export function drawWater(g: Graphics, x: number, y: number, size: number): void
     const corner = (points: number[], i: number) => [points[i * 2]!, points[i * 2 + 1]!];
     g.poly([...corner(outer, from), ...corner(outer, to), ...corner(inner, to), ...corner(inner, from)]).fill(SAND);
   }
-}
-
-/**
- * Desenha o quadro `frame` de uma árvore, com o centro do losango do tile em
- * (0, 0). Sombra e tronco não se mexem: só a copa, e cada tipo do seu jeito.
- */
-export function drawTree(g: Graphics, frame: number, variant: number): void {
-  const swayAt = (f: number) => TREE_SWAY[f % TREE_FRAMES] ?? 0;
-  const sway = swayAt(frame);
-
-  g.ellipse(6, 1, 13, 5).fill(SHADOW);
-  g.rect(-2, -9, 2, 11).fill(TRUNK).rect(0, -9, 2, 11).fill(shade(TRUNK, 0.65));
-  if (variant === 0) {
-    // Carvalho: balança inteiro, e a parte clara atrasa um quadro, como folhas
-    // que reviram depois que o vento passa.
-    drawCrown(g, sway, -18, 11, 0x2f6b2c, swayAt(frame + TREE_FRAMES - 1) - sway);
-  } else if (variant === 1) {
-    // Pinheiro: a base é firme e a ponta verga. Cada andar anda mais que o de
-    // baixo, e o topo de um é o pé do outro, então a árvore não "quebra".
-    for (const [base, half, bottom, top] of [[-5, 12, 0, 0.5], [-14, 9, 0.5, 1], [-22, 6, 1, 1]] as const) {
-      const foot = sway * bottom;
-      const tip = sway * top;
-      // Metade no sol, metade na sombra: é o que transforma o triângulo em cone.
-      g.poly([foot - half, base, foot + 1, base + 2, tip, base - 14]).fill(PINE);
-      g.poly([foot + 1, base + 2, foot + half, base, tip, base - 14]).fill(shade(PINE, 0.62));
-      g.poly([foot - half, base, foot - half * 0.45, base + 1, tip, base - 14]).fill(shade(PINE, 1.35));
-    }
-  } else {
-    // Duas copas: a da frente segue a de trás um quadro depois.
-    drawCrown(g, 5 + swayAt(frame + TREE_FRAMES - 1), -13, 8, 0x2b6328, 0);
-    drawCrown(g, -4 + sway, -17, 9, 0x3b7a33, 0);
-  }
-}
-
-/**
- * Copa redonda com volume: escura embaixo à direita, clara em cima à esquerda
- * e pontinhos de folha. `lag` desloca só a parte clara.
- */
-function drawCrown(g: Graphics, x: number, y: number, radius: number, color: number, lag: number): void {
-  g.circle(x, y, radius).fill(shade(color, 0.62));
-  g.circle(x - radius * 0.1, y - radius * 0.12, radius * 0.86).fill(shade(color, 0.85));
-  g.circle(x - radius * 0.22 + lag, y - radius * 0.24, radius * 0.66).fill(shade(color, 1.1));
-  g.circle(x - radius * 0.34 + lag, y - radius * 0.4, radius * 0.36).fill(shade(color, 1.45));
-  for (const [u, v] of [[0.35, -0.35], [0.5, 0.15], [-0.1, 0.45]] as const) g.rect(x + u * radius, y + v * radius, 2, 1);
-  g.fill(shade(color, 1.2));
-  for (const [u, v] of [[-0.55, 0.1], [0.05, -0.1], [-0.2, -0.65]] as const) g.rect(x + u * radius, y + v * radius, 2, 1);
-  g.fill(shade(color, 0.75));
 }
