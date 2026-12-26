@@ -27,7 +27,7 @@ const CHUNK = 8;
 interface AnimatedTile {
   sprite: Sprite;
   frames: Texture[];
-  /** Passos do relógio que cada quadro dura: 1 nas construções, mais nas árvores. */
+  /** Passos do relógio que cada quadro dura: 1 é o mais rápido; casa e árvore usam mais. */
   ticksPerFrame: number;
   x: number;
   y: number;
@@ -39,6 +39,8 @@ export type TileTapHandler = (x: number, y: number) => void;
 /** Opções do renderizador. */
 interface RendererOptions {
   onTileTap: TileTapHandler;
+  /** Mostra toda construção como ocupada, para ver a animação antes de a regra existir. */
+  previewOccupied: boolean;
   /** Máquina fraca: resolução 1×, sem custo extra de pixels. */
   lowEnd: boolean;
 }
@@ -85,6 +87,8 @@ export class IsoRenderer {
   private sprites = new Map<number, Sprite>();
   /** Cópia do mapa, para saber os vizinhos (a estrada muda de formato com eles). */
   private tiles: Tile[] = [];
+  /** Índices das construções com pelo menos 1 pessoa. Quem decide é o servidor (veja setOccupied). */
+  private occupied = new Set<number>();
   /**
    * Texturas prontas de cada tipo + variante ("road:5", "farm:0"), criadas na
    * 1ª vez que aparecem. A estrada tem até 16 variantes, mas só as usadas são
@@ -180,6 +184,7 @@ export class IsoRenderer {
     this.buildings.removeChildren().forEach((child) => child.destroy());
     this.sprites.clear();
     this.animated.clear();
+    this.occupied.clear();
     // O mapa inteiro primeiro: assim cada tile já enxerga todos os vizinhos
     // e não precisa redesenhar ninguém ao redor.
     this.tiles = [...state.tiles];
@@ -201,12 +206,28 @@ export class IsoRenderer {
    */
   setTile(x: number, y: number, tile: Tile): void {
     this.tiles[tileIndex(this.size, x, y)] = tile;
+    this.occupied.delete(tileIndex(this.size, x, y)); // construção nova começa vazia
     this.placeSprite(x, y);
     for (const n of variantNeighbors(x, y)) {
       if (isInsideMap(this.size, n.x, n.y) && this.tiles[tileIndex(this.size, n.x, n.y)] === 'road') {
         this.placeSprite(n.x, n.y);
       }
     }
+  }
+
+  /**
+   * Marca se há pelo menos 1 pessoa na construção de (x, y), o que troca o
+   * desenho dela (fumaça na casa, trigo na fazenda, serra ligada).
+   *
+   * Ainda ninguém chama: falta a regra de quem mora e trabalha onde. Quando ela
+   * existir no servidor, o aviso dele chega aqui.
+   */
+  setOccupied(x: number, y: number, occupied: boolean): void {
+    const index = tileIndex(this.size, x, y);
+    if (this.occupied.has(index) === occupied) return;
+    if (occupied) this.occupied.add(index);
+    else this.occupied.delete(index);
+    this.placeSprite(x, y);
   }
 
   /**
@@ -221,14 +242,15 @@ export class IsoRenderer {
     this.sprites.delete(index);
     this.animated.delete(index);
 
+    const occupied = this.options.previewOccupied || this.occupied.has(index);
     const frames = tile
-      ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y))
+      ? this.texturesFor(tile, tileVariant(this.tiles, this.size, x, y, occupied))
       : terrainAt(x, y) === 'tree'
         ? this.treeTextures(treeVariant(x, y))
         : null;
 
     if (frames) {
-      const ticksPerFrame = tile ? 1 : treeTicksPerFrame(this.animationFps);
+      const ticksPerFrame = tile ? (BUILDING_ART[tile].ticksPerFrame ?? 1) : treeTicksPerFrame(this.animationFps);
       const sprite = new Sprite(this.currentTexture({ frames, ticksPerFrame, x, y }));
       const top = tileToScreen(x, y);
       sprite.position.set(top.x + ART_FRAME.x, top.y + TILE_H / 2 + ART_FRAME.y);

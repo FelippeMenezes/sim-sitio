@@ -29,6 +29,8 @@ export function GameCanvas({ onTileTap }: Props) {
 
     const renderer = new IsoRenderer({
       onTileTap: (x, y) => tapRef.current(x, y),
+      // `?ocupado` na URL: só para ver a arte. Não muda nada no jogo.
+      previewOccupied: new URLSearchParams(window.location.search).has('ocupado'),
       lowEnd: isLowEndDevice(),
     });
     let ready = false;

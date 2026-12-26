@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TYPES, type Tile } from '@sim-sitio/shared';
-import { BUILDING_ART, animationFrame, roadConnections, tileVariant, variantNeighbors } from './buildingArt';
+import { BUILDING_ART, EMPTY, OCCUPIED, animationFrame, tileVariant, variantNeighbors } from './buildingArt';
+import { roadConnections } from './roadArt';
 
 describe('animationFrame', () => {
   it('construção de 1 quadro fica sempre no quadro 0', () => {
@@ -32,8 +33,9 @@ describe('BUILDING_ART', () => {
     for (const type of BUILDING_TYPES) expect(BUILDING_ART[type].frames(0)).toBeGreaterThanOrEqual(1);
   });
 
-  it('a fazenda é animada', () => {
-    expect(BUILDING_ART.farm.frames(0)).toBeGreaterThan(1);
+  it.each(['house', 'farm', 'lumberMill'] as const)('%s fica parada vazia e animada com gente', (type) => {
+    expect(BUILDING_ART[type].frames(EMPTY)).toBe(1);
+    expect(BUILDING_ART[type].frames(OCCUPIED)).toBeGreaterThan(1);
   });
 
   it('estrada sozinha fica parada; ligada a outra, é animada', () => {
@@ -80,8 +82,14 @@ describe('tileVariant (estrada)', () => {
     expect(tileVariant(map3(['rr.', 'r..', '...']), 3, 0, 0)).toBe(2 | 4);
   });
 
-  it('construção que não é estrada é sempre a variante 0', () => {
-    expect(tileVariant(map3(['.r.', 'rhr', '.r.']), 3, 1, 1)).toBe(0);
+  it('construção que não é estrada ignora os vizinhos e só olha se há gente', () => {
+    const house = map3(['.r.', 'rhr', '.r.']);
+    expect(tileVariant(house, 3, 1, 1)).toBe(EMPTY);
+    expect(tileVariant(house, 3, 1, 1, true)).toBe(OCCUPIED);
+  });
+
+  it('estrada não muda de formato por estar "ocupada"', () => {
+    expect(tileVariant(map3(['...', 'rrr', '...']), 3, 1, 1, true)).toBe(2 | 8);
   });
 });
 

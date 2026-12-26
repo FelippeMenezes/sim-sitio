@@ -91,7 +91,8 @@ Tudo nos planos grátis:
 
 **Máquinas**
 - Desenho sob demanda: o mapa só é redesenhado quando algo muda. Parado, a página não pede nenhum quadro (antes eram ~300 por segundo).
-- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Hoje: o trigo das fazendas balança e viajantes andam nas estradas, com animação própria nos cruzamentos.
+- Animações baratas: cada construção é um sprite com quadros desenhados uma vez só. Um relógio único troca os quadros (8 por segundo, 4 em máquina fraca) apenas do que está visível e para quando não há nada animado na tela. As árvores trocam de quadro só 2 vezes por segundo e, quando só há elas na tela, o relógio desacelera junto. Com `prefers-reduced-motion`, nada se mexe. Casa, fazenda e serraria têm dois estados: vazias, ficam paradas; ocupadas, soltam fumaça, têm trigo ao vento e serram toras. Por enquanto todas aparecem vazias, porque a regra de ocupação ainda não existe (`?ocupado` na URL mostra o outro estado). Viajantes andam nas estradas, com animação própria nos cruzamentos.
+- Construções com volume, luz e sombra: são montadas em 3 dimensões no código (`iso3d.ts`) e guardadas como imagem pronta. Sem motor 3D e sem imagem para baixar.
 - O chão é dividido em blocos de 8×8 tiles, e o que está fora da tela não é desenhado.
 - WebGL quando disponível. Sem WebGL, ou com WebGL emulado por software, usa Canvas 2D.
 - Modo leve automático (2 núcleos ou ≤ 2 GB de RAM, ou sem WebGL): painéis opacos, sem desfoque nem animações, resolução 1×.

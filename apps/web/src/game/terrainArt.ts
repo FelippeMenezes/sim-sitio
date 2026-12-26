@@ -5,11 +5,13 @@
 import type { Graphics } from 'pixi.js';
 import { terrainAt } from '@sim-sitio/shared';
 import { TILE_H, diamond, tileToScreen } from './iso';
+import { SHADOW, shade } from './iso3d';
 
 const WATER = 0x3f86b8;
 const WATER_RIPPLE = 0x7db6d8;
 const SAND = 0xd2bd84;
-const OUTLINE = { width: 1, color: 0x1a1a1a, alpha: 0.6 };
+const TRUNK = 0x6b4526;
+const PINE = 0x2a6040;
 
 /** Quantos desenhos de árvore existem. Poucos: cada um é uma textura. */
 export const TREE_VARIANTS = 3;
@@ -87,23 +89,41 @@ export function drawTree(g: Graphics, frame: number, variant: number): void {
   const swayAt = (f: number) => TREE_SWAY[f % TREE_FRAMES] ?? 0;
   const sway = swayAt(frame);
 
-  g.ellipse(0, 2, 11, 5).fill({ color: 0x000000, alpha: 0.18 });
-  g.rect(-2, -8, 4, 10).fill(0x5b3a1e);
+  g.ellipse(6, 1, 13, 5).fill(SHADOW);
+  g.rect(-2, -9, 2, 11).fill(TRUNK).rect(0, -9, 2, 11).fill(shade(TRUNK, 0.65));
   if (variant === 0) {
-    // Copa redonda: balança inteira, e o brilho atrasa um quadro, como folhas
+    // Carvalho: balança inteiro, e a parte clara atrasa um quadro, como folhas
     // que reviram depois que o vento passa.
-    g.circle(sway, -17, 11).fill(0x2f6b2c).stroke(OUTLINE);
-    g.circle(-3 + swayAt(frame + TREE_FRAMES - 1), -20, 5).fill(0x458a3c);
+    drawCrown(g, sway, -18, 11, 0x2f6b2c, swayAt(frame + TREE_FRAMES - 1) - sway);
   } else if (variant === 1) {
     // Pinheiro: a base é firme e a ponta verga. Cada andar anda mais que o de
     // baixo, e o topo de um é o pé do outro, então a árvore não "quebra".
     for (const [base, half, bottom, top] of [[-5, 12, 0, 0.5], [-14, 9, 0.5, 1], [-22, 6, 1, 1]] as const) {
       const foot = sway * bottom;
-      g.poly([foot - half, base, foot + half, base, sway * top, base - 14]).fill(0x24593a).stroke(OUTLINE);
+      const tip = sway * top;
+      // Metade no sol, metade na sombra: é o que transforma o triângulo em cone.
+      g.poly([foot - half, base, foot + 1, base + 2, tip, base - 14]).fill(PINE);
+      g.poly([foot + 1, base + 2, foot + half, base, tip, base - 14]).fill(shade(PINE, 0.62));
+      g.poly([foot - half, base, foot - half * 0.45, base + 1, tip, base - 14]).fill(shade(PINE, 1.35));
     }
   } else {
     // Duas copas: a da frente segue a de trás um quadro depois.
-    g.circle(5 + swayAt(frame + TREE_FRAMES - 1), -13, 8).fill(0x2b6328).stroke(OUTLINE);
-    g.circle(-4 + sway, -16, 9).fill(0x3b7a33).stroke(OUTLINE);
+    drawCrown(g, 5 + swayAt(frame + TREE_FRAMES - 1), -13, 8, 0x2b6328, 0);
+    drawCrown(g, -4 + sway, -17, 9, 0x3b7a33, 0);
   }
+}
+
+/**
+ * Copa redonda com volume: escura embaixo à direita, clara em cima à esquerda
+ * e pontinhos de folha. `lag` desloca só a parte clara.
+ */
+function drawCrown(g: Graphics, x: number, y: number, radius: number, color: number, lag: number): void {
+  g.circle(x, y, radius).fill(shade(color, 0.62));
+  g.circle(x - radius * 0.1, y - radius * 0.12, radius * 0.86).fill(shade(color, 0.85));
+  g.circle(x - radius * 0.22 + lag, y - radius * 0.24, radius * 0.66).fill(shade(color, 1.1));
+  g.circle(x - radius * 0.34 + lag, y - radius * 0.4, radius * 0.36).fill(shade(color, 1.45));
+  for (const [u, v] of [[0.35, -0.35], [0.5, 0.15], [-0.1, 0.45]] as const) g.rect(x + u * radius, y + v * radius, 2, 1);
+  g.fill(shade(color, 1.2));
+  for (const [u, v] of [[-0.55, 0.1], [0.05, -0.1], [-0.2, -0.65]] as const) g.rect(x + u * radius, y + v * radius, 2, 1);
+  g.fill(shade(color, 0.75));
 }
