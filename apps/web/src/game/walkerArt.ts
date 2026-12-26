@@ -70,3 +70,22 @@ export const WALKER_JOBS: readonly JobType[] = ['farm', 'lumberMill'];
 export function walkerRow(look: number, job: JobType): number {
   return look * WALKER_JOBS.length + WALKER_JOBS.indexOf(job);
 }
+
+/** A roupa de quem não está andando: a da profissão ou, sem função, nenhuma. */
+export type Outfit = JobType | 'none';
+export const OUTFITS: readonly Outfit[] = ['none', ...WALKER_JOBS];
+
+/** Poses fora da caminhada: de pé na frente de casa e pendurado na mão do jogador (2 quadros). */
+export const STANDING = 0;
+export const HANGING: readonly number[] = [1, 2];
+export const POSES = 1 + HANGING.length;
+
+/** Onde começam as poses na folha: depois de todas as caminhadas. */
+const POSES_START = LOOKS.length * WALKER_JOBS.length * WALKER_CELLS.length;
+/** Quantos recortes a folha tem ao todo. */
+export const WALKER_SHEET_CELLS = POSES_START + LOOKS.length * OUTFITS.length * POSES;
+
+/** Posição, na folha, de uma pose fora da caminhada. */
+export function poseIndex(look: number, outfit: Outfit, pose: number): number {
+  return POSES_START + (look * OUTFITS.length + OUTFITS.indexOf(outfit)) * POSES + pose;
+}

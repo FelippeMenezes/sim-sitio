@@ -16,7 +16,7 @@ import {
   type Area,
   type SpriteName,
 } from './spriteAtlas';
-import { LOOKS, WALKER_CELLS, WALKER_FRAME, WALKER_JOBS, walkerRow } from './walkerArt';
+import { LOOKS, WALKER_CELLS, WALKER_FRAME, WALKER_JOBS, WALKER_SHEET_CELLS, poseIndex, walkerRow, type Outfit } from './walkerArt';
 
 /** Os recortes prontos para usar. */
 export interface SpriteSheets {
@@ -24,6 +24,8 @@ export interface SpriteSheets {
   building(name: SpriteName): readonly Texture[];
   /** Os 32 recortes de um morador, na ordem de `cellIndex`. */
   walker(look: number, job: JobType): readonly Texture[];
+  /** Um morador fora da caminhada (veja as poses em walkerArt.ts). */
+  pose(look: number, outfit: Outfit, pose: number): Texture | undefined;
   /** Libera a memória das imagens. */
   destroy(): void;
 }
@@ -73,11 +75,14 @@ export async function loadSpriteSheets(half: boolean): Promise<SpriteSheets> {
   const walkers = Array.from({ length: LOOKS.length * WALKER_JOBS.length }, (_, row) =>
     cut(walkerSheet, row * perPerson, perPerson, perPerson, WALKER_FRAME),
   );
+  const firstPose = walkers.length * perPerson;
+  const poses = cut(walkerSheet, firstPose, WALKER_SHEET_CELLS - firstPose, perPerson, WALKER_FRAME);
   return {
     building: (name) => buildings.get(name) ?? [],
     walker: (look, job) => walkers[walkerRow(look, job)] ?? [],
+    pose: (look, outfit, pose) => poses[poseIndex(look, outfit, pose) - firstPose],
     destroy() {
-      for (const texture of [...buildings.values(), ...walkers].flat()) texture.destroy();
+      for (const texture of [...buildings.values(), ...walkers, poses].flat()) texture.destroy();
       buildingSheet.destroy();
       walkerSheet.destroy();
     },

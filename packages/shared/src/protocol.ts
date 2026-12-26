@@ -35,6 +35,13 @@ export interface AssignJobPayload {
   job: JobType;
 }
 
+/** Pedido para um morador trabalhar num local específico: o da construção no tile (x, y). */
+export interface SendToWorkPayload {
+  residentId: number;
+  x: number;
+  y: number;
+}
+
 /** Aviso de que o jogador tocou na árvore do tile (x, y). */
 export interface TouchTreePayload {
   x: number;
@@ -69,6 +76,7 @@ export interface ClientToServerEvents {
   'city:build': (payload: BuildPayload, ack: (res: CommandResult) => void) => void;
   'city:demolish': (payload: DemolishPayload, ack: (res: CommandResult) => void) => void;
   'city:assignJob': (payload: AssignJobPayload, ack: (res: CommandResult) => void) => void;
+  'city:sendToWork': (payload: SendToWorkPayload, ack: (res: CommandResult) => void) => void;
   'city:touchTree': (payload: TouchTreePayload, ack: (res: CommandResult) => void) => void;
 }
 

@@ -12,7 +12,7 @@ describe('cheatAt', () => {
   });
 
   it('são as mais próximas de cada quina', () => {
-    expect(cheatAt(1, 1)).toBe('gold');
+    expect(cheatAt(3, 0)).toBe('gold');
     expect(cheatAt(43, 0)).toBe('wood');
     expect(cheatAt(45, 46)).toBe('food');
     expect(cheatAt(1, 46)).toBe('resident');

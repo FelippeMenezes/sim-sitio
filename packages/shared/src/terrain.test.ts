@@ -3,14 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE } from './city';
-import { TERRAIN_ROWS, terrainAt } from './terrain';
+import { TERRAIN_ROWS, terrainAt, treeKindAt } from './terrain';
 
 describe('mapa', () => {
   it('tem MAP_SIZE linhas de MAP_SIZE letras conhecidas', () => {
     expect(TERRAIN_ROWS).toHaveLength(MAP_SIZE);
     for (const row of TERRAIN_ROWS) {
       expect(row).toHaveLength(MAP_SIZE);
-      expect(row).toMatch(/^[.~T]+$/);
+      expect(row).toMatch(/^[.~TPC]+$/);
     }
   });
 
@@ -35,6 +35,17 @@ describe('mapa', () => {
       }
     }
     expect([...seen].some((key) => key.endsWith(`,${MAP_SIZE - 1}`))).toBe(true);
+  });
+
+  it('pinheiro e coqueiro também são árvores', () => {
+    TERRAIN_ROWS.forEach((row, y) =>
+      [...row].forEach((symbol, x) => {
+        const kind = ({ P: 'pine', C: 'palm', T: 'other' } as Record<string, string>)[symbol] ?? null;
+        expect(treeKindAt(x, y)).toBe(kind);
+        expect(terrainAt(x, y) === 'tree').toBe(kind !== null);
+      }),
+    );
+    expect(treeKindAt(-1, 0)).toBeNull();
   });
 
   it('fora do mapa é grama', () => {

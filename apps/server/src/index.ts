@@ -11,6 +11,7 @@ import {
   buildPayloadSchema,
   demolishPayloadSchema,
   joinPayloadSchema,
+  sendToWorkPayloadSchema,
   touchTreePayloadSchema,
 } from '@sim-sitio/shared/schemas';
 import { CityManager, roomOf } from './game/CityManager';
@@ -101,6 +102,13 @@ io.on('connection', (socket) => {
     if (!parsed.success || !socket.data.cityId) return ack(invalid);
     if (!canRunCommand()) return ack(TOO_FAST);
     ack(cities.assignJob(socket.data.cityId, parsed.data));
+  });
+
+  socket.on('city:sendToWork', (payload, ack) => {
+    const parsed = sendToWorkPayloadSchema.safeParse(payload);
+    if (!parsed.success || !socket.data.cityId) return ack(invalid);
+    if (!canRunCommand()) return ack(TOO_FAST);
+    ack(cities.sendToWork(socket.data.cityId, parsed.data));
   });
 
   socket.on('city:touchTree', (payload, ack) => {

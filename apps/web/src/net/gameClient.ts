@@ -127,6 +127,13 @@ export class GameClient {
     );
   }
 
+  /** Pede ao servidor para o morador trabalhar na construção do tile (x, y). */
+  async sendToWork(residentId: number, x: number, y: number): Promise<CommandResult> {
+    return this.send(() =>
+      this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('city:sendToWork', { residentId, x, y }),
+    );
+  }
+
   /** Avisa o servidor que o jogador tocou na árvore do tile (x, y). */
   async touchTree(x: number, y: number): Promise<CommandResult> {
     return this.send(() => this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('city:touchTree', { x, y }));

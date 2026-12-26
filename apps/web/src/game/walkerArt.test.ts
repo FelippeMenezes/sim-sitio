@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { JOB_TYPES } from '@sim-sitio/shared';
-import { LOOKS, WALKER_CELLS, WALKER_JOBS, cellIndex, lookOf, walkerRow } from './walkerArt';
+import { LOOKS, OUTFITS, POSES, WALKER_CELLS, WALKER_JOBS, WALKER_SHEET_CELLS, cellIndex, lookOf, poseIndex, walkerRow } from './walkerArt';
 
 describe('folha dos moradores', () => {
   it('cada recorte está na posição que cellIndex diz', () => {
@@ -14,6 +14,17 @@ describe('folha dos moradores', () => {
     expect([...WALKER_JOBS].sort()).toEqual([...JOB_TYPES].sort());
     const rows = LOOKS.flatMap((_, look) => JOB_TYPES.map((job) => walkerRow(look, job)));
     expect([...rows].sort((a, b) => a - b)).toEqual(rows.map((_, i) => i));
+  });
+});
+
+describe('poses fora da caminhada', () => {
+  it('ocupam o fim da folha, uma por recorte, sem pisar nas caminhadas', () => {
+    const indexes = LOOKS.flatMap((_, look) =>
+      OUTFITS.flatMap((outfit) => Array.from({ length: POSES }, (_, pose) => poseIndex(look, outfit, pose))),
+    );
+    const first = LOOKS.length * WALKER_JOBS.length * WALKER_CELLS.length;
+    expect(indexes).toEqual(indexes.map((_, i) => first + i));
+    expect(indexes.at(-1)).toBe(WALKER_SHEET_CELLS - 1);
   });
 });
 

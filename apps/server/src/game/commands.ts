@@ -5,7 +5,9 @@
 import {
   BUILDINGS,
   CHEAT_AMOUNT,
+  WORKPLACES,
   cheatAt,
+  freeFrom,
   isInsideMap,
   terrainAt,
   tileIndex,
@@ -14,9 +16,10 @@ import {
   type CityState,
   type DemolishPayload,
   type Resources,
+  type SendToWorkPayload,
   type TouchTreePayload,
 } from '@sim-sitio/shared';
-import { assignWorkplaces } from './jobs';
+import { assignWorkplaces, hasRoadBetween } from './jobs';
 import { addResident } from './simulation';
 
 /** Resultado de um comando: estado novo ou mensagem de erro. */
@@ -113,6 +116,38 @@ export function applyAssignJob(state: CityState, cmd: AssignJobPayload): Command
   if (resident.job === cmd.job) return { ok: true, state };
 
   const residents = state.residents.map((r) => (r === resident ? { ...r, job: cmd.job } : r));
+  return { ok: true, state: assignWorkplaces({ ...state, residents }) };
+}
+
+/**
+ * Manda um morador trabalhar no local que o jogador apontou. A função sai do tipo
+ * da construção. Ao contrário de applyAssignJob, aqui o pedido é por UM lugar: se
+ * ele não serve, nada muda e o jogador fica sabendo o motivo.
+ */
+export function applySendToWork(state: CityState, cmd: SendToWorkPayload): CommandOutcome {
+  const { size, tiles, tick } = state;
+  const resident = state.residents.find(({ id }) => id === cmd.residentId);
+  if (!resident) return { ok: false, error: 'Esse morador não está mais na cidade.' };
+
+  const job = isInsideMap(size, cmd.x, cmd.y) ? tiles[tileIndex(size, cmd.x, cmd.y)] : null;
+  if (job !== 'farm' && job !== 'lumberMill') {
+    return { ok: false, error: 'Aqui não há trabalho: leve o morador a uma fazenda ou serraria.' };
+  }
+
+  const isHere = ({ work }: typeof resident) => work?.x === cmd.x && work.y === cmd.y;
+  if (isHere(resident)) return { ok: true, state }; // já trabalha aqui: não perde o turno
+  const { name } = BUILDINGS[job];
+  if (state.residents.filter(isHere).length >= WORKPLACES[job].slots) {
+    return { ok: false, error: `${name} sem vaga.` };
+  }
+  const work = { x: cmd.x, y: cmd.y };
+  if (!hasRoadBetween(tiles, size, resident.home, work)) {
+    return { ok: false, error: `Falta uma estrada ligando a casa dele a esta ${name.toLowerCase()}.` };
+  }
+
+  const moved = { ...resident, job, work, shiftStart: freeFrom(resident, tick) };
+  const residents = state.residents.map((r) => (r === resident ? moved : r));
+  // A vaga que ele deixou pode servir a quem esperava.
   return { ok: true, state: assignWorkplaces({ ...state, residents }) };
 }
 

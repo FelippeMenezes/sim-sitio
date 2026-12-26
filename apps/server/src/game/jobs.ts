@@ -48,6 +48,13 @@ export function roadNetworks(tiles: readonly Tile[], size: number): Map<number, 
   return network;
 }
 
+/** Há estrada ligando os dois lugares? */
+export function hasRoadBetween(tiles: readonly Tile[], size: number, a: Place, b: Place): boolean {
+  const networks = roadNetworks(tiles, size);
+  const near = new Set(roadsBeside(tiles, size, a).map((index) => networks.get(index)));
+  return roadsBeside(tiles, size, b).some((index) => near.has(networks.get(index)));
+}
+
 /** Um local de trabalho durante a distribuição. */
 interface Workplace {
   place: Place;

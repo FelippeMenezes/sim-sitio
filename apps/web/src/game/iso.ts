@@ -15,6 +15,12 @@ export const TILE_H = 32;
 const HALF_W = TILE_W / 2;
 const HALF_H = TILE_H / 2;
 
+/** Um ponto em pixels do mapa (antes da câmera). */
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
 /** Posição na tela do VÉRTICE DE CIMA do losango do tile (x, y). */
 export function tileToScreen(x: number, y: number): { x: number; y: number } {
   return { x: (x - y) * HALF_W, y: (x + y) * HALF_H };

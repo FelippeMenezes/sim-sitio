@@ -23,7 +23,7 @@ export interface Area {
 export const ART_FRAME: Area = { x: -36, y: -56, width: 80, height: 76 };
 
 /** Quantos desenhos de árvore existem. */
-export const TREE_VARIANTS = 5;
+export const TREE_VARIANTS = 7;
 
 /** O que tem foto na folha. A estrada não: ela continua desenhada em código. */
 export type SpriteName = `${Exclude<BuildingType, 'road'>}:${'empty' | 'occupied'}` | `tree:${number}`;

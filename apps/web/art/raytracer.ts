@@ -363,9 +363,9 @@ export interface Photo {
 /**
  * Fotografa o modelo. `zoom` é quantos pixels da foto valem 1 do jogo. O chão
  * fica transparente e guarda só a sombra, que assim cai sobre a grama ou a
- * estrada de verdade.
+ * estrada de verdade. Sem `shadow`, nem isso: é para quem está no ar.
  */
-export function photograph(shapes: readonly Shape[], frame: Frame, zoom: number, grid = 8): Photo {
+export function photograph(shapes: readonly Shape[], frame: Frame, zoom: number, grid = 8, shadow = true): Photo {
   const width = frame.width * zoom;
   const height = frame.height * zoom;
   const data = new Float32Array(width * height * 4);
@@ -411,7 +411,7 @@ export function photograph(shapes: readonly Shape[], frame: Frame, zoom: number,
       // chuvisca na animação e o PNG guarda a repetição quase de graça.
       random = randomizer(py * width + px);
       let [r, g, b, alpha] = [0, 0, 0, 0];
-      let [shadow, ground] = [0, 0];
+      let [shade, ground] = [0, 0];
       for (let s = 0; s < samples; s++) {
         const sx = (frame.x + (px + ((s % grid) + random()) / grid) / zoom) / PIXELS;
         const sy = -(frame.y + (py + (Math.floor(s / grid) + random()) / grid) / zoom) / PIXELS;
@@ -429,11 +429,12 @@ export function photograph(shapes: readonly Shape[], frame: Frame, zoom: number,
         const [x, y, z] = [ox + VIEW[0] * t, oy + VIEW[1] * t, oz + VIEW[2] * t];
 
         if (!hit) {
+          if (!shadow) continue;
           // Chão: só escurece, na medida da luz que falta.
           const sun = sunlight(x, y, 1e-4) * SUN[2] * SUN_COLOR[1];
           const sky = ambient(x, y, 1e-4, [0, 0, 1])[1];
           ground++;
-          shadow += 0.72 * Math.max(0, 1 - (sun + sky) / (SUN[2] * SUN_COLOR[1] + SKY_COLOR[1] * 0.9));
+          shade += 0.72 * Math.max(0, 1 - (sun + sky) / (SUN[2] * SUN_COLOR[1] + SKY_COLOR[1] * 0.9));
           continue;
         }
 
@@ -459,7 +460,7 @@ export function photograph(shapes: readonly Shape[], frame: Frame, zoom: number,
       }
       // Descarta a penumbra quase invisível: ela se espalha até a borda da foto e,
       // cortada ali, desenharia um quadrado escuro em volta da construção.
-      alpha += Math.max(0, shadow - ground * FAINT) / (1 - FAINT);
+      alpha += Math.max(0, shade - ground * FAINT) / (1 - FAINT);
       const at = (py * width + px) * 4;
       data[at] = r / samples;
       data[at + 1] = g / samples;

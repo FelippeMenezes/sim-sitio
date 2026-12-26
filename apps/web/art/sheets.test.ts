@@ -5,14 +5,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ART_FRAME, ATLAS_ZOOM, BUILDING_COLUMNS, STRIPS, cellArea, stripStart } from '../src/game/spriteAtlas.ts';
-import { LOOKS, WALKER_CELLS, WALKER_FRAME, WALKER_JOBS } from '../src/game/walkerArt.ts';
+import { WALKER_CELLS, WALKER_FRAME, WALKER_SHEET_CELLS } from '../src/game/walkerArt.ts';
 import { photograph, block } from './raytracer.ts';
 import { plain } from './materials.ts';
 
 const total = STRIPS.reduce((sum, { frames }) => sum + frames, 0);
 const sheets = [
   { name: 'buildings', width: BUILDING_COLUMNS * ART_FRAME.width, height: Math.ceil(total / BUILDING_COLUMNS) * ART_FRAME.height },
-  { name: 'walkers', width: WALKER_CELLS.length * WALKER_FRAME.width, height: LOOKS.length * WALKER_JOBS.length * WALKER_FRAME.height },
+  { name: 'walkers', width: WALKER_CELLS.length * WALKER_FRAME.width, height: Math.ceil(WALKER_SHEET_CELLS / WALKER_CELLS.length) * WALKER_FRAME.height },
 ];
 
 describe('folhas de sprites', () => {

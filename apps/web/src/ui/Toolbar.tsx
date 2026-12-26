@@ -68,7 +68,7 @@ export function Toolbar({ tool, onSelect, resources }: Props) {
     <div className="dock-wrap">
       <p className="dock-hint" aria-live="polite">
         {tool === 'inspect'
-          ? 'Arraste para mover · pinça ou roda para zoom'
+          ? 'Arraste o mapa para mover, ou um morador até o trabalho'
           : tool === 'demolish'
             ? 'Toque numa construção para demolir'
             : `Toque num terreno vazio para construir: ${active?.label}`}

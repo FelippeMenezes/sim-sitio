@@ -2,33 +2,40 @@
 // aos eventos de mapa vindos do servidor.
 
 import { useEffect, useRef } from 'react';
+import type { Place } from '@sim-sitio/shared';
 import { IsoRenderer } from './game/IsoRenderer';
 import { enableLowFx, isLowEndDevice } from './game/performance';
 import { gameClient } from './net/gameClient';
 
 interface Props {
   onTileTap: (x: number, y: number) => void;
+  /** Os moradores podem ser arrastados? Com uma ferramenta de obra na mão, não. */
+  canCarry: boolean;
+  /** Morador solto num local de trabalho (ou fora de um: null). Devolve se ele ficou lá. */
+  onResidentDrop: (residentId: number, place: Place | null) => Promise<boolean>;
 }
 
 /**
  * Ponte React → PixiJS. O React só cria a <div> e cuida do ciclo de vida;
  * daí para dentro quem manda é o IsoRenderer.
  */
-export function GameCanvas({ onTileTap }: Props) {
+export function GameCanvas(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Guardamos o callback num ref para o renderer sempre chamar a versão
-  // mais recente, sem precisar recriar o canvas quando ele muda.
-  const tapRef = useRef(onTileTap);
+  // Guardamos as props num ref para o renderer sempre usar a versão mais
+  // recente, sem precisar recriar o canvas quando elas mudam.
+  const latest = useRef(props);
   useEffect(() => {
-    tapRef.current = onTileTap;
-  }, [onTileTap]);
+    latest.current = props;
+  });
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
     const renderer = new IsoRenderer({
-      onTileTap: (x, y) => tapRef.current(x, y),
+      onTileTap: (x, y) => latest.current.onTileTap(x, y),
+      canCarry: () => latest.current.canCarry,
+      onResidentDrop: (id, place) => latest.current.onResidentDrop(id, place),
       lowEnd: isLowEndDevice(),
     });
     let ready = false;

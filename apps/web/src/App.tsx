@@ -2,7 +2,7 @@
 // os avisos de erro. Guarda a ferramenta escolhida e envia os comandos.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { cheatAt, type JobType } from '@sim-sitio/shared';
+import { cheatAt, type JobType, type Place } from '@sim-sitio/shared';
 import { GameCanvas } from './GameCanvas';
 import { gameClient } from './net/gameClient';
 import { Hud } from './ui/Hud';
@@ -56,9 +56,23 @@ export function App() {
     [showToast],
   );
 
+  /** Morador solto com a mão: pede ao servidor o trabalho naquele local. Devolve se deu certo. */
+  const handleResidentDrop = useCallback(
+    async (residentId: number, place: Place | null) => {
+      if (!place) {
+        showToast('Solte o morador em cima de uma fazenda ou serraria.');
+        return false;
+      }
+      const result = await gameClient.sendToWork(residentId, place.x, place.y);
+      if (!result.ok) showToast(result.error);
+      return result.ok;
+    },
+    [showToast],
+  );
+
   return (
     <div className="app">
-      <GameCanvas onTileTap={handleTileTap} />
+      <GameCanvas onTileTap={handleTileTap} canCarry={tool === 'inspect'} onResidentDrop={handleResidentDrop} />
       <div className="ui-layer">
         <Hud hud={hud} panelOpen={panelOpen} onTogglePanel={togglePanel} />
         {panelOpen && (
