@@ -78,7 +78,7 @@ Tudo nos planos grátis:
 - O terreno (grama, rios, lagos e árvores) é um desenho em texto em `packages/shared/src/terrain.ts`. Para mudar o mapa, troque as letras (`P` é pinheiro, `C` é coqueiro, `T` são as outras árvores). Toda linha tem 48 letras.
 - É constante do jogo: não vai para o banco nem para a rede.
 - Não se constrói na água. Construir sobre uma árvore a remove, e ela volta se a construção for demolida.
-- A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 10 e verde-claro depois disso. Em volta do mar há 1 tile de areia, e ali a conta começa onde a areia acaba. É só visual: na areia também se constrói. Pinheiro só cresce no verde-escuro, coqueiro fica em volta do mar e o verde-claro não tem árvore.
+- A cor do chão depende da distância até a água: verde-escuro até 5 tiles, verde médio até 13 e verde-claro depois disso. Em volta do mar há 1 tile de areia clara, e ali a conta começa onde ela acaba, com dois tons de marrom no lugar do verde-escuro e do verde médio. É só visual: na areia também se constrói. Pinheiro só cresce no verde-escuro, e coqueiro fica em volta do mar (é a única árvore na areia e no marrom mais claro).
 - As árvores e a água são paradas, para não gastar processador.
 
 **Rede econômica.**
