@@ -1,4 +1,4 @@
-// Testes da fumaça da chaminé: sobe, some e o ciclo emenda sem pulo.
+// Testes da fumaça da casa: sobe, some e o ciclo emenda sem pulo.
 
 import { describe, expect, it } from 'vitest';
 import { SMOKE_FRAMES, smokePuffs } from './smoke.ts';

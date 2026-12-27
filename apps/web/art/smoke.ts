@@ -1,4 +1,4 @@
-// Fumaça da chaminé, pintada sobre a foto pronta: é transparente e macia, coisa
+// Fumaça do fogão a lenha, que escapa pelas telhas (a casa não tem chaminé), pintada sobre a foto pronta: é transparente e macia, coisa
 // que o traçador de raios (só superfícies sólidas) não faz.
 
 import type { Frame, Photo } from './raytracer.ts';
@@ -23,8 +23,8 @@ export interface Puff {
 export function smokePuffs(frame: number): Puff[] {
   return Array.from({ length: PUFFS }, (_, i) => {
     const t = (i + (frame % SMOKE_FRAMES) / SMOKE_FRAMES) / PUFFS;
-    // A boca da chaminé: x = -0.185, y = -0.145, a 37 px de altura.
-    return { x: -1.3 + 10 * t * t, y: -43.5 - 8 * t, radius: 1.8 + 2.4 * t, alpha: 0.62 * (1 - t) };
+    // Sai da cumeeira: x = -0.2, y = -0.12, a 25 px de altura.
+    return { x: -2.6 + 10 * t * t, y: -31 - 10 * t, radius: 1.8 + 2.4 * t, alpha: 0.62 * (1 - t) };
   });
 }
 

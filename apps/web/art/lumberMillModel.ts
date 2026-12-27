@@ -1,9 +1,11 @@
-// Modelo da serraria: galpão de tábuas com a serra na frente. Com trabalhador, a
-// tora avança, a lâmina gira e a serragem voa. Sem, está fechada e parada.
+// Modelo da serraria: um engenho de serra do interior do Brasil nos anos 1700.
+// Rancho aberto de esteios e sapê, com a serra vertical na frente: a circular só
+// se espalhou no século seguinte. Com trabalhador, a tora avança, a lâmina sobe e
+// desce, a roda gira e a serragem voa. Sem, está vazia e parada.
 
 import { glass, metal, plain, soil, wood } from './materials.ts';
-import { beam, gabledBody, log, px, roof } from './parts.ts';
-import { block, box, ellipsoid, randomizer, rod, type Shape, type Vec } from './raytracer.ts';
+import { log, px, thatchRoof } from './parts.ts';
+import { block, ellipsoid, rod, type Shape, type Vec } from './raytracer.ts';
 
 /** Quadros do ciclo. O último emenda no primeiro sem "pulo". */
 export const MILL_FRAMES = 8;
@@ -45,71 +47,95 @@ export function woodOnBench(frame: number): WoodPiece[] {
   return pieces;
 }
 
-/** O galpão: tábuas verticais, porta de correr, janela lateral e telhado de tabuinhas. */
+/** O rancho: esteios de tronco, paredes de pau a pique só no fundo e na lateral, e cobertura de sapê. */
 function shed(occupied: boolean): Shape[] {
-  const random = randomizer(41);
-  const board = () => wood(0xa9794a, 2, 0.8 + random() * 0.4);
-  const shapes: Shape[] = [gabledBody(X, Y, WALL, RIDGE, wood(0x6d4a2b, 2))];
-  const width = 0.041;
-  for (let x = X[0]; x < X[1] - 0.01; x += width) shapes.push(block([x + 0.0015, x + width - 0.0015], [Y[1] - 0.01, Y[1] + 0.007], [0, WALL], board()));
-  for (let y = Y[0]; y < Y[1] - 0.01; y += 0.04) {
-    // Cada tábua da lateral sobe até o telhado.
-    const top = RIDGE - ((RIDGE - WALL) * Math.abs(y + 0.02 - MIDDLE)) / (Y[1] - MIDDLE) - 0.015;
-    shapes.push(block([X[1] - 0.01, X[1] + 0.007], [y + 0.0015, y + 0.0385], [0, top], board()));
+  const clay = soil(0xb98352);
+  const shapes: Shape[] = [
+    block([X[0], X[1]], [Y[0], Y[0] + 0.03], [0, WALL], clay),
+    block([X[1] - 0.03, X[1]], [Y[0], -0.2], [0, px(9)], clay),
+  ];
+  // A trama de varas que segura o barro.
+  for (let y = Y[0] + 0.035; y < -0.2; y += 0.045) shapes.push(rod([X[1] + 0.002, y, 0], [X[1] + 0.002, y, px(9.6)], 0.006, 0.006, wood(0x6e4c2c, 2)));
+  for (const z of [2.5, 5, 7.5]) shapes.push(rod([X[1] + 0.006, Y[0], px(z)], [X[1] + 0.006, -0.2, px(z)], 0.005, 0.005, wood(0x7c5836, 1)));
+
+  const trunk = (tint: number) => wood(0x7a5636, 2, tint);
+  for (const [i, x] of [X[0] + 0.02, -0.13, 0.15, X[1] - 0.02].entries()) {
+    shapes.push(rod([x, Y[1], 0], [x, Y[1], WALL], 0.022, 0.018, trunk(0.9 + (i % 2) * 0.2)));
   }
-  const frame = wood(0x4f331d, 2);
-  const front = Y[1] + 0.008;
-  shapes.push(block([-0.17, 0.17], [front - 0.005, front + 0.004], [0, px(11)], occupied ? plain(0x1c130c) : wood(0x8a5f38, 2)));
-  for (const x of [-0.18, 0.18]) shapes.push(block([x - 0.014, x + 0.014], [front - 0.01, front + 0.014], [0, px(11.6)], frame));
-  shapes.push(block([-0.2, 0.2], [front - 0.01, front + 0.016], [px(11), px(12.2)], wood(0x4f331d, 0)));
-  if (occupied) {
-    shapes.push(block([0.19, 0.36], [front, front + 0.012], [0.01, px(10.5)], wood(0x8a5f38, 2, 1.1)));
-  } else {
-    shapes.push(beam([-0.15, front + 0.006, 0.02], [0.15, front + 0.006, px(10.5)], 0.011, frame));
-    shapes.push(beam([-0.15, front + 0.006, px(10.5)], [0.15, front + 0.006, 0.02], 0.011, frame));
-  }
-  const side = X[1] + 0.007;
-  shapes.push(block([side - 0.005, side + 0.008], [-0.32, -0.18], [px(5), px(11)], frame));
-  shapes.push(block([side, side + 0.01], [-0.305, -0.195], [px(5.7), px(10.3)], glass(occupied)));
-  shapes.push(block([side, side + 0.013], [-0.254, -0.246], [px(5), px(11)], frame));
+  for (const y of [Y[0], MIDDLE]) shapes.push(rod([X[1], y, 0], [X[1], y, y === MIDDLE ? RIDGE - 0.02 : WALL], 0.022, 0.017, trunk(1)));
+  // Frechais e a tesoura aparente na lateral.
   shapes.push(
-    ...roof({
-      x: [X[0] - 0.045, X[1] + 0.045],
+    rod([X[0] - 0.03, Y[1], WALL], [X[1] + 0.03, Y[1], WALL], 0.017, 0.017, wood(0x6e4c2c, 0)),
+    rod([X[1], Y[0], WALL], [X[1], Y[1], WALL], 0.015, 0.015, wood(0x6e4c2c, 1)),
+  );
+  // Lampião pendurado: aceso só com gente trabalhando.
+  shapes.push(
+    rod([0.01, Y[1] + 0.02, px(10.6)], [0.01, Y[1] + 0.02, WALL], 0.003, 0.003, plain(0x3a3532)),
+    rod([0.01, Y[1] + 0.02, px(8.6)], [0.01, Y[1] + 0.02, px(10.6)], 0.016, 0.011, glass(occupied)),
+  );
+  shapes.push(
+    ...thatchRoof({
+      x: [X[0] - 0.045, X[1] + 0.05],
       ridge: { y: MIDDLE, z: RIDGE },
-      eave: { reach: 0.255, z: RIDGE - ((RIDGE - WALL) * 0.255) / (Y[1] - MIDDLE) },
-      rows: 7,
-      columns: 19,
-      tile: (r) => wood([0x8b6a4a, 0x7c5c3e, 0x957555, 0x6f5136][Math.floor(r * 4)]!, 1, 0.85 + r * 0.3),
-      trim: wood(0x4f331d, 1),
+      eave: { reach: 0.225, z: RIDGE - ((RIDGE - WALL) * 0.225) / (Y[1] - MIDDLE) },
+      rows: 5,
+      columns: 46,
+      tile: (r) => plain([0xb49a62, 0xa38a55, 0xc4ab72, 0x937b4a][Math.floor(r * 4)]!, 0.85 + r * 0.25, 0.4),
+      trim: plain(0x5e4a2a),
       seed: 9,
     }),
   );
   return shapes;
 }
 
-/** A serra circular de pé na bancada. Em um ciclo gira 3 dentes exatos: o fim emenda no começo. */
-function blade(frame: number): Shape[] {
-  const teeth = 14;
-  const turn = ((frame % MILL_FRAMES) / MILL_FRAMES) * 3 * ((Math.PI * 2) / teeth);
-  const center: Vec = [0, BENCH_Y, BENCH.z + 0.06];
-  const steel = metal(0xb9c2c9);
-  const shapes = [
-    rod([0, BENCH_Y - 0.006, center[2]], [0, BENCH_Y + 0.006, center[2]], 0.145, 0.145, steel),
-    rod([0, BENCH_Y - 0.016, center[2]], [0, BENCH_Y + 0.016, center[2]], 0.032, 0.032, plain(0x3a3532)),
-  ];
-  for (let i = 0; i < teeth; i++) {
-    const angle = turn + (i * Math.PI * 2) / teeth;
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
-    const k = Math.SQRT1_2;
-    shapes.push(box([c * 0.143, BENCH_Y, center[2] + s * 0.143], [0.017, 0.0055, 0.017], steel, [[c * k - s * k, 0, s * k + c * k], [0, 1, 0], [-s * k - c * k, 0, c * k - s * k]]));
+/**
+ * A roda dentada de madeira que move o engenho. Em um ciclo gira só o espaço
+ * entre dois raios: o fim emenda no começo.
+ */
+function wheel(frame: number): Shape[] {
+  const spokes = 6;
+  const turn = (((frame % MILL_FRAMES) / MILL_FRAMES) * Math.PI * 2) / spokes;
+  const center: Vec = [0.285, 0.078, px(7.6)];
+  const radius = 0.15;
+  const timber = wood(0x86602f, 0, 1.05);
+  /** Um ponto da roda, a `r` do centro, no ângulo `a`. */
+  const at = (r: number, a: number): Vec => [center[0] + Math.cos(a) * r, center[1], center[2] + Math.sin(a) * r];
+  const shapes: Shape[] = [rod([center[0], -0.05, center[2]], [center[0], 0.1, center[2]], 0.024, 0.024, wood(0x5b3b22, 1))];
+  for (let i = 0; i < spokes; i++) shapes.push(rod(at(0, 0), at(radius, turn + (i * Math.PI * 2) / spokes), 0.01, 0.01, timber));
+  const parts = spokes * 3;
+  for (let i = 0; i < parts; i++) {
+    const [a, b] = [turn + (i * Math.PI * 2) / parts, turn + ((i + 1) * Math.PI * 2) / parts];
+    shapes.push(rod(at(radius, a), at(radius, b), 0.015, 0.015, timber));
+    shapes.push(rod(at(radius, a), at(radius + 0.034, a), 0.009, 0.007, wood(0x5b3b22, 2)));
   }
+  return shapes;
+}
+
+/** A serra vertical: quadro fixo de madeira e, dentro, o caixilho que sobe e desce com a lâmina, 2 vezes por ciclo. */
+function saw(frame: number): Shape[] {
+  const lift = 0.045 * Math.sin(((frame % MILL_FRAMES) / MILL_FRAMES) * Math.PI * 4 + Math.PI / 4);
+  const [y0, y1] = [BENCH.y0 - 0.025, BENCH.y1 + 0.025];
+  const top = px(17.5);
+  const post = wood(0x6e4c2c, 2);
+  const steel = metal(0xb9c2c9);
+  const [low, high] = [BENCH.z - 0.055 + lift, BENCH.z + 0.2 + lift];
+  const shapes: Shape[] = [
+    block([-0.018, 0.018], [y0 - 0.018, y0 + 0.018], [0, top], post),
+    block([-0.018, 0.018], [y1 - 0.018, y1 + 0.018], [0, top], post),
+    block([-0.024, 0.024], [y0 - 0.04, y1 + 0.04], [top, top + 0.035], wood(0x6e4c2c, 1)),
+    block([-0.014, 0.014], [y0, y1], [high, high + 0.026], wood(0xa9794a, 1)),
+    block([-0.014, 0.014], [y0, y1], [low - 0.02, low], wood(0xa9794a, 1)),
+    block([-0.018, 0.02], [BENCH_Y - 0.005, BENCH_Y + 0.005], [low, high], steel),
+  ];
+  // Os dentes ficam do lado de onde vem a tora.
+  for (let z = low + 0.012; z < high - 0.005; z += 0.024) shapes.push(rod([-0.016, BENCH_Y, z], [-0.036, BENCH_Y, z - 0.006], 0.01, 0, steel));
   return shapes;
 }
 
 /** Bancada, madeira passando pela serra e lascas no ar. */
 function bench(occupied: boolean, frame: number): Shape[] {
   const { x0, x1, y0, y1, z } = BENCH;
-  const shapes: Shape[] = blade(frame);
+  const shapes: Shape[] = [...saw(frame), ...wheel(frame)];
   for (const y of [y0 + 0.02, y1 - 0.02]) shapes.push(block([x0, x1], [y - 0.022, y + 0.022], [z - 0.03, z], wood(0x94683d, 0)));
   for (const x of [x0 + 0.03, -0.15, 0.15, x1 - 0.03]) {
     shapes.push(block([x - 0.014, x + 0.014], [y0, y1], [0, z - 0.03], wood(0x6e4c2c, 2)));
