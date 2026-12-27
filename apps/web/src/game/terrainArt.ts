@@ -10,6 +10,12 @@ const WATER = 0x3f86b8;
 const WATER_RIPPLE = 0x7db6d8;
 const SAND = 0xd2bd84;
 
+/** A posição de um tile. */
+interface Point {
+  x: number;
+  y: number;
+}
+
 /** As cores de um tipo de chão: dois tons alternados, como um tabuleiro, e a linha entre os tiles. */
 interface GroundColors {
   tones: readonly [number, number];
@@ -22,11 +28,14 @@ const GREEN: GroundColors = { tones: [0x4f9a3f, 0x4a923b], edge: 0x3a7a2e };
 const LIGHT_GREEN: GroundColors = { tones: [0x62ae4e, 0x5da649], edge: 0x4a8c3a };
 /** A areia da praia, em volta do mar. */
 const BEACH: GroundColors = { tones: [SAND, 0xcab47a], edge: 0xb09a62 };
-/** Quantos tiles de areia há entre o mar e a grama. */
+/** Em volta da praia, a terra escurece aos poucos: um tom no lugar do verde-escuro e outro no do verde médio. */
+const DARK_SAND: GroundColors = { tones: [0xbca36b, 0xb49b63], edge: 0x9a8350 };
+const BROWN: GroundColors = { tones: [0xa58b57, 0x9d8350], edge: 0x846d3f };
+/** Quantos tiles de areia clara há em volta do mar. */
 const BEACH_REACH = 1;
 /** Até quantos tiles da água (ou da praia) vai cada faixa. */
 const DARK_GREEN_REACH = 5;
-const GREEN_REACH = 10;
+const GREEN_REACH = 13;
 
 /** O tom de verde a `distance` tiles da água. */
 export function greenAt(distance: number): GroundColors {
@@ -43,7 +52,7 @@ function findBeach(): Set<string> {
   const reached = new Set<string>();
   const beach = new Set<string>();
   /** Os tiles do mapa vizinhos de `from` que ainda não foram visitados. */
-  const spread = (from: { x: number; y: number }[]) =>
+  const spread = (from: Point[]) =>
     from
       .flatMap(({ x, y }) => SIDES.map(({ dx, dy }) => ({ x: x + dx, y: y + dy })))
       .filter(({ x, y }) => {
@@ -54,7 +63,7 @@ function findBeach(): Set<string> {
       });
 
   // Primeiro o mar inteiro; a terra em que ele esbarra é o 1º passo da praia.
-  let shore: { x: number; y: number }[] = [];
+  let shore: Point[] = [];
   for (let wave = terrainAt(0, 0) === 'water' ? [{ x: 0, y: 0 }] : []; wave.length > 0; ) {
     const next = spread(wave);
     shore.push(...next.filter(({ x, y }) => terrainAt(x, y) !== 'water'));
@@ -75,12 +84,38 @@ export function isBeach(x: number, y: number): boolean {
   return beachTiles.has(`${x},${y}`);
 }
 
-/** As cores do chão do tile (x, y): areia na praia, verde no resto. */
+/** Os tiles da praia em lista, para medir distância. */
+let beachList: Point[] | null = null;
+
+/** As cores do chão do tile (x, y): areia na praia, marrons em volta dela e verde no resto. */
 export function groundColors(x: number, y: number): GroundColors {
-  return isBeach(x, y) ? BEACH : greenAt(distanceToWater(x, y));
+  if (isBeach(x, y)) return BEACH;
+  beachList ??= tilesWhere(isBeach);
+  const toBeach = distanceTo(beachList, x, y);
+  const toWater = distanceToWater(x, y);
+  // Mais perto do rio ou de um lago do que da praia: ali manda o verde deles.
+  if (toBeach > toWater || toBeach > GREEN_REACH) return greenAt(toWater);
+  return toBeach <= DARK_GREEN_REACH ? DARK_SAND : BROWN;
 }
 
-let waterTiles: { x: number; y: number }[] | null = null;
+/** Todos os tiles do mapa que passam no teste. */
+function tilesWhere(test: (x: number, y: number) => boolean): Point[] {
+  const found: Point[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) if (test(x, y)) found.push({ x, y });
+  }
+  return found;
+}
+
+/** Distância em linha reta, em tiles, de (x, y) até o mais próximo de `tiles`. */
+function distanceTo(tiles: readonly Point[], x: number, y: number): number {
+  let nearest = Infinity;
+  // Compara os quadrados e tira a raiz só no fim: mesma resposta, conta mais barata.
+  for (const tile of tiles) nearest = Math.min(nearest, (tile.x - x) ** 2 + (tile.y - y) ** 2);
+  return Math.sqrt(nearest);
+}
+
+let waterTiles: Point[] | null = null;
 
 /**
  * Distância, em tiles, do tile (x, y) até a água mais próxima, com a
@@ -89,18 +124,8 @@ let waterTiles: { x: number; y: number }[] | null = null;
  * Só é chamada ao montar o chão, uma vez por entrada na cidade.
  */
 export function distanceToWater(x: number, y: number): number {
-  if (!waterTiles) {
-    waterTiles = [];
-    for (let wy = 0; wy < MAP_SIZE; wy++) {
-      for (let wx = 0; wx < MAP_SIZE; wx++) {
-        if (terrainAt(wx, wy) === 'water' || isBeach(wx, wy)) waterTiles.push({ x: wx, y: wy });
-      }
-    }
-  }
-  let nearest = Infinity;
-  // Compara os quadrados e tira a raiz só no fim: mesma resposta, conta mais barata.
-  for (const water of waterTiles) nearest = Math.min(nearest, (water.x - x) ** 2 + (water.y - y) ** 2);
-  return Math.sqrt(nearest);
+  waterTiles ??= tilesWhere((wx, wy) => terrainAt(wx, wy) === 'water' || isBeach(wx, wy));
+  return distanceTo(waterTiles, x, y);
 }
 
 /** Os desenhos da folha de cada espécie de árvore (a ordem é a de art/treeModel.ts). */

@@ -6,17 +6,17 @@ import { TREE_VARIANTS } from './spriteAtlas';
 import { distanceToWater, greenAt, groundColors, isBeach, shoreSides, treeVariant } from './terrainArt';
 
 describe('cor do chão', () => {
-  it('muda depois de 5 e depois de 10 tiles da água', () => {
-    const [dark, medium, light] = [greenAt(1), greenAt(6), greenAt(11)];
+  it('muda depois de 5 e depois de 13 tiles da água', () => {
+    const [dark, medium, light] = [greenAt(1), greenAt(6), greenAt(14)];
     expect(new Set([dark, medium, light]).size).toBe(3);
     expect(greenAt(5)).toBe(dark);
     expect(greenAt(5.1)).toBe(medium);
-    expect(greenAt(10)).toBe(medium);
-    expect(greenAt(10.1)).toBe(light);
+    expect(greenAt(13)).toBe(medium);
+    expect(greenAt(13.1)).toBe(light);
   });
 
   it('mede a distância em linha reta até a água mais próxima', () => {
-    expect(distanceToWater(9, 13)).toBe(0); // dentro do lago
+    expect(distanceToWater(12, 37)).toBe(0); // dentro do lago
     // Na linha 37, o lago termina em x = 15, e a outra água está longe.
     expect(terrainAt(15, 37)).toBe('water');
     expect(distanceToWater(20, 37)).toBe(5);
@@ -46,6 +46,25 @@ describe('praia', () => {
     expect(sea.size).toBeGreaterThan(1);
   });
 
+  it('em volta da praia a terra é marrom em 2 tons, até 5 e até 13 tiles; mais perto de outra água, é verde', () => {
+    const beach: { x: number; y: number }[] = [];
+    for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) if (isBeach(x, y)) beach.push({ x, y });
+    const near = new Set();
+    const far = new Set();
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (terrainAt(x, y) === 'water' || isBeach(x, y)) continue;
+        const toBeach = Math.sqrt(Math.min(...beach.map((b) => (b.x - x) ** 2 + (b.y - y) ** 2)));
+        const colors = groundColors(x, y);
+        if (toBeach > 13 || toBeach > distanceToWater(x, y)) expect(colors).toBe(greenAt(distanceToWater(x, y)));
+        else (toBeach <= 5 ? near : far).add(colors);
+      }
+    }
+    // Um tom por faixa, diferentes entre si, da areia clara e dos verdes.
+    expect([near.size, far.size]).toEqual([1, 1]);
+    expect(new Set([...near, ...far, groundColors(beach[0]!.x, beach[0]!.y), greenAt(1), greenAt(6), greenAt(14)]).size).toBe(6);
+  });
+
   it('rio e lago não têm praia: a grama vai até a água', () => {
     expect(isBeach(16, 37)).toBe(false); // colado no lago
     expect(groundColors(16, 37)).toBe(greenAt(1));
@@ -70,8 +89,8 @@ describe('shoreSides', () => {
   });
 
   it('o meio do lago não tem margem', () => {
-    expect(terrainAt(9, 13)).toBe('water');
-    expect(shoreSides(9, 13, MAP_SIZE)).toEqual([]);
+    expect(terrainAt(12, 37)).toBe('water');
+    expect(shoreSides(12, 37, MAP_SIZE)).toEqual([]);
   });
 });
 
@@ -98,13 +117,15 @@ describe('treeVariant', () => {
 });
 
 describe('onde cada árvore cresce', () => {
-  it('pinheiro só no verde-escuro, e nenhuma árvore no verde-claro', () => {
-    const [dark, light] = [greenAt(1), greenAt(11)];
+  it('pinheiro só no verde-escuro, e só coqueiro na areia e no marrom perto do mar', () => {
+    const beach: { x: number; y: number }[] = [];
+    for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) if (isBeach(x, y)) beach.push({ x, y });
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
-        const ground = greenAt(distanceToWater(x, y));
-        if (treeKindAt(x, y) === 'pine') expect(ground).toBe(dark);
-        if (terrainAt(x, y) === 'tree') expect(ground).not.toBe(light);
+        const kind = treeKindAt(x, y);
+        if (kind === 'pine') expect(groundColors(x, y)).toBe(greenAt(1));
+        // 25 = 5 tiles ao quadrado: a areia e o 1º tom de marrom.
+        if (kind === 'other') expect(beach.some((b) => (b.x - x) ** 2 + (b.y - y) ** 2 <= 25)).toBe(false);
       }
     }
   });
