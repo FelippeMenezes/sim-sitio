@@ -1,10 +1,9 @@
-// Peças repetidas nos modelos: vigas, telhados, parede em bico, pedras e folhas.
+// Peças repetidas nos modelos: vigas, telhados, parede em bico e folhas.
 
 import { plain, wood } from './materials.ts';
 import {
   HEIGHT_PIXELS,
   axesAlong,
-  block,
   box,
   ellipsoid,
   normalize,
@@ -63,65 +62,78 @@ interface RoofShape {
   seed: number;
 }
 
-/** Telhado de duas águas, telha por telha: cada uma levanta a ponta e faz sombra na de baixo. */
-export function roof({ x, ridge, eave, rows, columns, tile, trim, seed }: RoofShape): Shape[] {
-  const random = randomizer(seed);
-  const shapes: Shape[] = [];
+/** Uma água do telhado: o ponto a `along` da cumeeira, afastado `off` para fora. */
+type Slope = (x: number, along: number, off: number) => Vec;
+
+/** As duas águas de um telhado e o comprimento delas, da cumeeira ao beiral. */
+function slopes({ ridge, eave }: Pick<RoofShape, 'ridge' | 'eave'>): { length: number; sides: Slope[] } {
   const drop = ridge.z - eave.z;
   const length = Math.hypot(eave.reach, drop);
+  const sides = [1, -1].map((side): Slope => (x, along, off) => [
+    x,
+    ridge.y + (side * (eave.reach * along + drop * off)) / length,
+    ridge.z + (eave.reach * off - drop * along) / length,
+  ]);
+  return { length, sides };
+}
+
+/** O forro inclinado sob a cobertura: tapa os vãos e faz a sombra. */
+function deck(at: Slope, x: Range, length: number, material: Material): Shape {
+  const width = (x[1] - x[0]) / 2;
+  const [top, bottom, above] = [at(0, 0, 0), at(0, 1, 0), at(0, 0, 1)];
+  const down: Vec = [0, bottom[1] - top[1], bottom[2] - top[2]];
+  const out: Vec = [0, above[1] - top[1], above[2] - top[2]];
+  return box(at((x[0] + x[1]) / 2, length / 2, 0.004), [width, length / 2, 0.008], material, [[1, 0, 0], down, out]);
+}
+
+/** Telhado de telha de barro capa e canal: fileiras de meias canas que descem da cumeeira. */
+export function barrelRoof({ x, ridge, eave, rows, columns, tile, trim, seed }: RoofShape): Shape[] {
+  const random = randomizer(seed);
+  const { length, sides } = slopes({ ridge, eave });
   const width = (x[1] - x[0]) / columns;
   const step = length / rows;
-  for (const side of [1, -1] as const) {
-    const down: Vec = [0, (side * eave.reach) / length, -drop / length];
-    const out: Vec = [0, (side * drop) / length, eave.reach / length];
-    const tilted = normalize([0, down[1] + out[1] * 0.16, down[2] + out[2] * 0.16]);
-    const lifted = normalize([0, out[1] - down[1] * 0.16, out[2] - down[2] * 0.16]);
-    /** Ponto do telhado a `along` da cumeeira, afastado `off` para fora. */
-    const at = (px0: number, along: number, off: number): Vec => [
-      px0,
-      ridge.y + down[1] * along + out[1] * off,
-      ridge.z + down[2] * along + out[2] * off,
-    ];
-    shapes.push(box(at((x[0] + x[1]) / 2, length / 2, 0.004), [(x[1] - x[0]) / 2, length / 2, 0.008], trim, [[1, 0, 0], down, out]));
-    for (let row = 0; row < rows; row++) {
-      const shift = row % 2 ? 0.5 : 0;
-      for (let column = 0; column < columns + shift * 2; column++) {
-        const from = Math.max(x[0], x[0] + (column - shift) * width);
-        const to = Math.min(x[1], x[0] + (column - shift + 1) * width);
-        const center = at((from + to) / 2, (row + 0.5) * step, 0.018 + random() * 0.004);
-        shapes.push(box(center, [(to - from) / 2 - 0.0018, step * 0.58, 0.006], tile(random()), [[1, 0, 0], tilted, lifted]));
+  const shapes: Shape[] = [];
+  for (const at of sides) {
+    shapes.push(deck(at, x, length, trim));
+    for (let column = 0; column < columns; column++) {
+      const center = x[0] + (column + 0.5) * width;
+      for (let row = 0; row < rows; row++) {
+        // A ponta de baixo é mais larga e fica por cima da telha seguinte.
+        const lift = 0.012 + random() * 0.004;
+        const end = (row + 1.1 + random() * 0.06) * step;
+        shapes.push(rod(at(center, row * step, lift - 0.004), at(center, end, lift + 0.003), width * 0.36, width * 0.45, tile(random())));
       }
     }
-    for (const edge of x) shapes.push(beam(at(edge, 0, 0.012), at(edge, length, 0.012), 0.013, trim));
   }
   const pieces = Math.round(columns / 2);
+  const piece = (x[1] - x[0]) / pieces;
   for (let i = 0; i < pieces; i++) {
-    const from = x[0] + ((x[1] - x[0]) * i) / pieces;
-    const to = from + (x[1] - x[0]) / pieces;
-    shapes.push(rod([from, ridge.y, ridge.z + 0.018], [to, ridge.y, ridge.z + 0.018], 0.02, 0.017, tile(random())));
+    const from = x[0] + i * piece;
+    shapes.push(rod([from, ridge.y, ridge.z + 0.014], [from + piece * 1.08, ridge.y, ridge.z + 0.016], 0.021, 0.025, tile(random())));
   }
   return shapes;
 }
 
-/** Parede de pedras irregulares em volta de um retângulo (chaminé ou base da casa). */
-export function stonework(x: Range, y: Range, z: Range, courses: number, size: number, seed: number): Shape[] {
+/** Cobertura de sapê: feixes de capim em camadas, com a ponta desfiada no beiral. */
+export function thatchRoof({ x, ridge, eave, rows, columns, tile, trim, seed }: RoofShape): Shape[] {
   const random = randomizer(seed);
-  const shapes: Shape[] = [block([x[0] + 0.006, x[1] - 0.006], [y[0] + 0.006, y[1] - 0.006], z, plain(0x5d574c))];
-  const height = (z[1] - z[0]) / courses;
-  const stone = () => plain([0xa9a294, 0x99917f, 0xb5ae9f, 0x8c877c][Math.floor(random() * 4)]!, 0.85 + random() * 0.25, 0.4);
-  for (let course = 0; course < courses; course++) {
-    const [z0, z1] = [z[0] + course * height + 0.002, z[0] + (course + 1) * height - 0.002];
-    /** Uma fiada de pedras de comprimento sorteado ao longo de um lado. */
-    const run = ([from, to]: Range, place: (range: Range) => Shape) => {
-      for (let at = from; at < to - 0.004; ) {
-        const next = Math.min(to, at + size * (0.7 + random() * 0.7));
-        shapes.push(place([at + 0.002, next - 0.002]));
-        at = next;
+  const { length, sides } = slopes({ ridge, eave });
+  const width = (x[1] - x[0]) / columns;
+  const step = length / rows;
+  const shapes: Shape[] = [];
+  for (const at of sides) {
+    shapes.push(deck(at, x, length, trim));
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const center = x[0] + (column + 0.5) * width;
+        const end = (row + 1.15 + random() * 0.35) * step;
+        shapes.push(rod(at(center, row * step, 0.012), at(center + (random() - 0.5) * width, end, 0.024), width * 0.75, width * 0.4, tile(random())));
       }
-    };
-    run(x, (r) => block(r, [y[1] - 0.012, y[1] + random() * 0.007], [z0, z1], stone()));
-    run(y, (r) => block([x[1] - 0.012, x[1] + random() * 0.007], r, [z0, z1], stone()));
+    }
   }
+  // O capim da cumeeira, amarrado de través.
+  shapes.push(rod([x[0], ridge.y, ridge.z + 0.012], [x[1], ridge.y, ridge.z + 0.012], 0.032, 0.032, tile(0.3)));
+  for (let at = x[0] + 0.06; at < x[1]; at += 0.13) shapes.push(rod([at, ridge.y, ridge.z + 0.012], [at + 0.014, ridge.y, ridge.z + 0.012], 0.036, 0.036, trim));
   return shapes;
 }
 
