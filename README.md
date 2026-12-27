@@ -5,7 +5,9 @@
   <p>Um city builder isométrico para jogar no navegador, com o charme dos jogos dos anos 2000.<br>Leve que nem prosa na varanda: roda até naquele computador que já devia estar aposentado.</p>
 </div>
 
-<img width="1905" height="1011" alt="Tela do jogo Sim Sítio" src="https://github.com/user-attachments/assets/21256902-e219-4ea8-853d-2702468ddf94" />
+<img width="1920" height="1006" alt="image" src="https://github.com/user-attachments/assets/6b85e73a-a033-496a-b590-719a158bfe17" />
+
+<img width="1920" height="1006" alt="image" src="https://github.com/user-attachments/assets/adbf9960-b18b-4fe8-beea-7ddf6b12ef40" />
 
 ## Pode entrar, a porteira tá aberta
 
